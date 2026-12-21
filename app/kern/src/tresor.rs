@@ -34,7 +34,7 @@ fn ohne_endung(p: &str) -> String { p.strip_suffix(".md").unwrap_or(p).to_string
 fn ordner(p: &str) -> String { p.rsplit_once('/').map(|x| x.0.to_string()).unwrap_or_default() }
 fn namen(s: &[Seite]) -> Vec<String> { s.iter().map(|x| ohne_endung(&x.pfad)).collect() }
 
-fn titel(s: &Seite) -> String {
+pub fn titel(s: &Seite) -> String {
     md::titel(&s.text).or_else(|| s.text.lines().find_map(|l| l.strip_prefix("# ").map(|t| t.trim().to_string()))).unwrap_or_else(|| ohne_endung(s.pfad.rsplit('/').next().unwrap()))
 }
 

@@ -10,6 +10,8 @@ struct Fund {
     let pfad: String          // Ordner relativ zum Tresor
     let ausschnitt: NSAttributedString?
     let stelle: NSRange?      // im ganzen Dateitext (inkl. Kopf)
+    var symbol: String? = nil // nur Befehlspalette
+    var aktion: (() -> Void)? = nil
 }
 
 /// Die Trefferzeilen zeichnen sich selbst (flipped, y nach unten).
@@ -36,7 +38,7 @@ final class Trefferliste: NSView {
             if ein < 1 { let t = NSAffineTransform(); t.translateX(by: 0, yBy: (1 - ein) * -8); t.concat(); NSGraphicsContext.current?.cgContext.setAlpha(ein) }
             if an { Farbe.nt().setFill(); NSBezierPath(roundedRect: NSRect(x: 5, y: y + 1, width: bounds.width - 10, height: Self.zeile - 2), xRadius: 7, yRadius: 7).fill() }
             let haupt: NSColor = an ? Farbe.ng() : Farbe.nt(0.9), grau: NSColor = an ? Farbe.ng(0.5) : Farbe.nt(0.45)
-            let sy = f.stelle == nil ? "doc.text" : "text.alignleft"
+            let sy = f.symbol ?? (f.stelle == nil ? "doc.text" : "text.alignleft")
             if let b = NSImage(systemSymbolName: sy, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .regular)) {
                 let t = b.tinted(haupt.withAlphaComponent(0.75)); t.draw(in: NSRect(x: 16, y: y + 8, width: 18, height: 18))
             }
@@ -106,6 +108,7 @@ enum Suche {
     static var laedt = false                 // Skelett, solange der Tresor zum ersten Mal eingelesen wird (mind. 250 ms)
     static var skelett: NSHostingView<Skelett>?
     static var offen: Bool { overlay != nil }
+    static var palette = false               // dasselbe Overlay als Befehlspalette (⌘⇧P)
 
     static func beobachte(_ h: Heft) {
         heft = h
@@ -204,20 +207,26 @@ enum Suche {
     }
     static var pin = NSView()
 
+    static func zeigePalette(_ a: App) {
+        if offen { schliesse(); return }
+        palette = true
+        zeige(a)
+    }
+
     static func zeige(_ a: App) {
         if offen { schliesse(); return }
         guard let cv = a.fenster.contentView else { return }
         fenster = a.fenster
-        laden()
+        if !palette { laden() }
         anfrage = ""
         pin = NSView(frame: NSRect(x: 0, y: 0, width: breite, height: 56))
         let v = pin
         feld = NSTextField(frame: NSRect(x: 46, y: 0, width: breite - 62, height: 24))
         feld.isBordered = false; feld.drawsBackground = false; feld.focusRingType = .none
         feld.font = .systemFont(ofSize: 17); feld.textColor = Farbe.nt()
-        feld.placeholderAttributedString = NSAttributedString(string: T("Seite oder Text suchen", "Search pages or text"), attributes: [.font: NSFont.systemFont(ofSize: 17), .foregroundColor: Farbe.nt(0.35)])
+        feld.placeholderAttributedString = NSAttributedString(string: palette ? T("Befehl suchen", "Search commands") : T("Seite oder Text suchen", "Search pages or text"), attributes: [.font: NSFont.systemFont(ofSize: 17), .foregroundColor: Farbe.nt(0.35)])
         feld.delegate = eingabe
-        let bild = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)!.withSymbolConfiguration(.init(pointSize: 15, weight: .regular))!
+        let bild = NSImage(systemSymbolName: palette ? "command" : "magnifyingglass", accessibilityDescription: nil)!.withSymbolConfiguration(.init(pointSize: 15, weight: .regular))!
         let lupeBild = NSImageView(image: bild)
         lupeBild.imageScaling = .scaleNone; lupeBild.imageAlignment = .alignCenter   // sonst verzerrt in 20x20
         lupeBild.contentTintColor = Farbe.nt(0.5); lupeBild.frame = NSRect(x: 16, y: 0, width: 22, height: 22)
@@ -256,7 +265,7 @@ enum Suche {
 
     static func schliesse() {
         let o = overlay as? NSGlassEffectView
-        overlay = nil; skelett = nil; laedt = false
+        overlay = nil; skelett = nil; laedt = false; palette = false
         UI.s.sucheOffen = false
         if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
         ladeId += 1
@@ -284,7 +293,7 @@ enum Suche {
     static func setze(_ q: String) { feld.stringValue = q; anfrage = q; aktualisiere() }
 
     static func aktualisiere() {
-        funde = finde(anfrage, in: seiten, zuletzt: zuletzt)
+        funde = palette ? Palette.finde(anfrage, Palette.befehle(heft)) : finde(anfrage, in: seiten, zuletzt: zuletzt)
         liste.funde = funde; wahl = 0
         layout()
     }
@@ -322,6 +331,7 @@ enum Suche {
         guard wahl < funde.count, let h = heft else { return }
         let f = funde[wahl]
         schliesse()
+        if let a = f.aktion { a(); return }
         h.oeffne(f.url)
         guard let st = f.stelle, let cv = fenster?.contentView else { return }
         for _ in 0..<60 {

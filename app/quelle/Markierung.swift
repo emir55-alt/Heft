@@ -32,6 +32,7 @@ final class Markierung {
     var aktuell: Block? { bloecke.last { $0.von <= cursor } ?? bloecke.first }
 
     func laden(seite: URL, text: String) {
+        guard Diagramm.fehlend(text).isEmpty else { return }   // erst nach dem Rendern der Diagramme (Modell.vorschauLaufen)
         lauf += 1
         let mein = lauf
         let datei = tmp.appendingPathComponent("text.md"), png = tmp.appendingPathComponent("seiten")

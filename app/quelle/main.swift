@@ -29,7 +29,7 @@ final class App: NSObject, NSApplicationDelegate {
         if testbetrieb {
             f.setFrameOrigin(NSPoint(x: -20000, y: -20000))
             f.orderFrontRegardless()
-            Task { if await Demo.versuche(self) { return }; if await TestlaufTasten.versuche(self) { return }; if await TestlaufHell.versuche(self) { return }; if await TestlaufSprache.versuche(self) { return }; if await TestlaufSuche.versuche(self) { return }; if await TestlaufVorlage.versuche(self) { return }; if await TestlaufBilder.versuche(self) { return }; if await TestlaufTempo.versuche(self) { return }; if await TestlaufGross.versuche(self) { return }; if await TestlaufCode.versuche(self) { return }; if await TestlaufPflege.versuche(self) { return }; if await TestlaufBloecke.versuche(self) { return }; if await TestlaufTabelle.versuche(self) { return }; if await TestlaufB.versuche(self) { return }; if await TestlaufVerweise.versuche(self) { return }; await Testlauf(self).los() }
+            Task { if await Demo.versuche(self) { return }; if await TestlaufPalette.versuche(self) { return }; if await TestlaufVerlauf.versuche(self) { return }; if await TestlaufDiagramm.versuche(self) { return }; if await TestlaufLinks.versuche(self) { return }; if await TestlaufVorlagen.versuche(self) { return }; if await TestlaufWebsite.versuche(self) { return }; if await TestlaufTasten.versuche(self) { return }; if await TestlaufHell.versuche(self) { return }; if await TestlaufSprache.versuche(self) { return }; if await TestlaufSuche.versuche(self) { return }; if await TestlaufVorlage.versuche(self) { return }; if await TestlaufBilder.versuche(self) { return }; if await TestlaufTempo.versuche(self) { return }; if await TestlaufGross.versuche(self) { return }; if await TestlaufCode.versuche(self) { return }; if await TestlaufPflege.versuche(self) { return }; if await TestlaufBloecke.versuche(self) { return }; if await TestlaufTabelle.versuche(self) { return }; if await TestlaufB.versuche(self) { return }; if await TestlaufVerweise.versuche(self) { return }; await Testlauf(self).los() }
         } else {
             f.center()
             if demoModus { f.orderFrontRegardless() } else { f.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }   // Demo stiehlt keinen Fokus
@@ -40,6 +40,7 @@ final class App: NSObject, NSApplicationDelegate {
     /// .docx auf das Dock-Symbol gezogen oder per „Öffnen mit“: Formatierung als Vorlage übernehmen, wie Cmd+O.
     func application(_ a: NSApplication, open urls: [URL]) {
         for u in urls where u.pathExtension.lowercased() == "docx" { Task { await heft.wordVorlage(u) } }
+        for u in urls where u.scheme == "heft" { Verknuepfung.verarbeite(u, heft) }
     }
     func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { heft.sichern(); return .terminateNow }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
@@ -62,6 +63,13 @@ final class App: NSObject, NSApplicationDelegate {
     @objc func ordnerWaehlen() { heft.ordnerWaehlen() }
     @objc func neuerOrdner() { heft.neuerOrdner() }
     @objc func sucheOeffnen() { Suche.zeige(self) }
+    @objc func befehle() { Suche.zeigePalette(self) }
+    @objc func verlaufUmschalten() { withAnimation(Bewegung.gleit) { heft.verlauf.toggle() } }
+    @objc func websiteExport() { Task { await Website.exportiere(heft) } }
+    @objc func tagesnotiz() { Vorlagen.tagesnotiz(heft) }
+    @objc func terminalBefehl() { Verknuepfung.installiere(heft) }
+    @objc func versionSichern() { Git.versionSichern(heft) }
+    @objc func autoVersion(_ i: NSMenuItem) { Git.auto.toggle(); i.state = Git.auto ? .on : .off }
     @objc func zeigeSchreiben() { withAnimation(Bewegung.gleit) { heft.modus = .schreiben } }
     @objc func zeigeSeiten() { withAnimation(Bewegung.gleit) { heft.modus = .seiten } }
     @objc func zeigeGraph() { withAnimation(Bewegung.gleit) { heft.modus = .graph } }
@@ -78,11 +86,15 @@ final class App: NSObject, NSApplicationDelegate {
             m.items.forEach { if $0.action == #selector(App.neueSeite) || $0.action == #selector(App.wordVorlage) || $0.action == #selector(App.pdfSichern) || $0.action == #selector(App.sucheOeffnen) || $0.action == #selector(App.graphUmschalten) { $0.target = self } }
         }
         menue("Heft", [(T("Heft beenden", "Quit Heft"), #selector(NSApplication.terminate(_:)), "q")])
-        menue(T("Ablage", "File"), [(T("Neue Seite", "New Page"), #selector(App.neueSeite), "n"), (T("Neuer Ordner…", "New Folder…"), #selector(App.neuerOrdner), "N"), (T("Word-Vorlage öffnen…", "Open Word Template…"), #selector(App.wordVorlage), "o"), (T("Ordner wählen…", "Choose Folder…"), #selector(App.ordnerWaehlen), "O"), (T("PDF sichern", "Save PDF"), #selector(App.pdfSichern), "e"), (T("Suchen…", "Search…"), #selector(App.sucheOeffnen), "k"), (T("Schnellsuche", "Quick Search"), #selector(App.sucheOeffnen), "p"), ("-", nil, ""), (T("Fenster schließen", "Close Window"), #selector(NSWindow.performClose(_:)), "w")])
+        menue(T("Ablage", "File"), [(T("Neue Seite", "New Page"), #selector(App.neueSeite), "n"), (T("Tagesnotiz", "Daily Note"), #selector(App.tagesnotiz), "d"), (T("Neuer Ordner…", "New Folder…"), #selector(App.neuerOrdner), "N"), (T("Word-Vorlage öffnen…", "Open Word Template…"), #selector(App.wordVorlage), "o"), (T("Ordner wählen…", "Choose Folder…"), #selector(App.ordnerWaehlen), "O"), (T("PDF sichern", "Save PDF"), #selector(App.pdfSichern), "e"), (T("Suchen…", "Search…"), #selector(App.sucheOeffnen), "k"), (T("Schnellsuche", "Quick Search"), #selector(App.sucheOeffnen), "p"), ("-", nil, ""), (T("Version sichern", "Save Version"), #selector(App.versionSichern), "S"), (T("Automatisch Versionen sichern", "Save Versions Automatically"), #selector(App.autoVersion(_:)), ""), ("-", nil, ""), (T("Als Website exportieren…", "Export as Website…"), #selector(App.websiteExport), ""), (T("Terminal-Befehl installieren…", "Install Terminal Command…"), #selector(App.terminalBefehl), ""), ("-", nil, ""), (T("Fenster schließen", "Close Window"), #selector(NSWindow.performClose(_:)), "w")])
         menue(T("Ansicht", "View"), [(T("Schreiben", "Write"), #selector(App.zeigeSchreiben), "1"), (T("Seiten", "Pages"), #selector(App.zeigeSeiten), "2"), (T("Graph", "Graph"), #selector(App.zeigeGraph), "3"),
-                                     (T("Graph ein/aus", "Toggle Graph"), #selector(App.graphUmschalten), "g"), ("-", nil, ""),
+                                     (T("Graph ein/aus", "Toggle Graph"), #selector(App.graphUmschalten), "g"), (T("Befehle…", "Command Palette…"), #selector(App.befehle), "P"), (T("Verlauf", "History"), #selector(App.verlaufUmschalten), "y"), ("-", nil, ""),
                                      (T("Vorige Seite", "Previous Page"), #selector(App.vorigeSeite), String(UnicodeScalar(NSUpArrowFunctionKey)!)),
                                      (T("Nächste Seite", "Next Page"), #selector(App.naechsteSeite), String(UnicodeScalar(NSDownArrowFunctionKey)!))])
+        if let ablage = bar.items.first(where: { $0.submenu?.title == T("Ablage", "File") })?.submenu {
+            for i in ablage.items where i.action == #selector(App.versionSichern) || i.action == #selector(App.autoVersion(_:)) || i.action == #selector(App.terminalBefehl) || i.action == #selector(App.tagesnotiz) || i.action == #selector(App.websiteExport) { i.target = self }
+            ablage.items.first { $0.action == #selector(App.autoVersion(_:)) }?.state = Git.auto ? .on : .off
+        }
         if let ansicht = bar.items.last?.submenu {
             for i in ansicht.items where i.action != nil { i.target = self }
             for i in ansicht.items where i.action == #selector(App.vorigeSeite) || i.action == #selector(App.naechsteSeite) { i.keyEquivalentModifierMask = [.command, .option] }

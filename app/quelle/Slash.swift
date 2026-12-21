@@ -16,7 +16,7 @@ final class MenueAnsicht: NSView {
 
 enum Slash {
     struct Eintrag { let name: String; let symbol: String?; let kuerzel: String; let md: String; let zeile: Bool; var suche = ""; var zurueck = 0 }
-    static let englisch = ["Überschrift 1": "Heading 1", "Überschrift 2": "Heading 2", "Überschrift 3": "Heading 3", "Liste": "Bulleted List", "Nummerierte Liste": "Numbered List", "Aufgabe": "To-do", "Zitat": "Quote", "Tabelle": "Table", "Bild": "Image", "Code-Block": "Code Block", "Hinweis": "Callout", "Ausklapp-Block": "Toggle", "Trennlinie": "Divider", "Seitenumbruch": "Page Break"]
+    static let englisch = ["Überschrift 1": "Heading 1", "Überschrift 2": "Heading 2", "Überschrift 3": "Heading 3", "Liste": "Bulleted List", "Nummerierte Liste": "Numbered List", "Aufgabe": "To-do", "Zitat": "Quote", "Tabelle": "Table", "Bild": "Image", "Code-Block": "Code Block", "Hinweis": "Callout", "Ausklapp-Block": "Toggle", "Trennlinie": "Divider", "Seitenumbruch": "Page Break", "Formel": "Math"]
     static func anzeige(_ e: Eintrag) -> String { UI.s.englisch ? (englisch[e.name] ?? e.name) : e.name }
     static let eintraege: [Eintrag] = [
         .init(name: "Text", symbol: "text.alignleft", kuerzel: "", md: "", zeile: false),
@@ -30,11 +30,15 @@ enum Slash {
         .init(name: "Tabelle", symbol: "tablecells", kuerzel: "", md: "|  |  |  |\n| --- | --- | --- |\n|  |  |  |\n", zeile: true),
         .init(name: "Bild", symbol: "photo", kuerzel: "", md: "", zeile: true),
         .init(name: "Code-Block", symbol: "chevron.left.forwardslash.chevron.right", kuerzel: "```", md: "```\n\n```\n", zeile: true, suche: "code python snippet", zurueck: 5),
+        .init(name: "Formel", symbol: "function", kuerzel: "$$", md: "$$\n\n$$\n", zeile: true, suche: "math latex formula equation mathe", zurueck: 4),
         .init(name: "Hinweis", symbol: "info.circle", kuerzel: "", md: "> [!hinweis] ", zeile: true, suche: "callout note info tip warning"),
         .init(name: "Ausklapp-Block", symbol: "chevron.right", kuerzel: "", md: "> [!info]- \n> ", zeile: true, suche: "toggle details collapse", zurueck: 3),
         .init(name: "Trennlinie", symbol: "minus", kuerzel: "---", md: "---\n\n", zeile: true, suche: "divider rule hr line"),
         .init(name: "Seitenumbruch", symbol: "arrow.down.to.line", kuerzel: "", md: "<!-- seitenumbruch -->\n\n", zeile: true),
     ]
+
+    /// Blöcke plus Vorlagen aus dem Tresor.
+    static var alle: [Eintrag] { eintraege + Vorlagen.eintraege(titel: Vorlagen.offenerTitel) }
 
     static weak var ansicht: NSTextView?
     static var start = -1                 // Position des "/"
@@ -73,7 +77,7 @@ enum Slash {
         guard i > 0, s.character(at: i - 1) == 0x2F, i - 1 != abgelehnt, i - 1 == 0 || isSpace(s.character(at: i - 2)) else { schliesse(); return }
         let filter = s.substring(with: NSRange(location: i, length: c - i))
         let o: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        let passt = eintraege.filter { filter.isEmpty || $0.name.range(of: filter, options: o) != nil || anzeige($0).range(of: filter, options: o) != nil || $0.suche.range(of: filter, options: o) != nil }
+        let passt = alle.filter { filter.isEmpty || $0.name.range(of: filter, options: o) != nil || anzeige($0).range(of: filter, options: o) != nil || $0.suche.range(of: filter, options: o) != nil }
         let t = passt.filter { anzeige($0).range(of: filter, options: o.union(.anchored)) != nil || $0.name.range(of: filter, options: o.union(.anchored)) != nil } + passt.filter { anzeige($0).range(of: filter, options: o.union(.anchored)) == nil && $0.name.range(of: filter, options: o.union(.anchored)) == nil }   // Wortanfang zuerst: "/Ta" -> Tabelle vor Zitat
         guard !t.isEmpty else { schliesse(); return }
         if start != i - 1 { wahl = 0 }

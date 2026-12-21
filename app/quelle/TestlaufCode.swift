@@ -24,6 +24,39 @@ enum TestlaufCode {
         if let s = t.suche(m.baum, "Beispielseite") { m.waehle(s) }
         await t.warte(0.3)
         pruefe("Seite verdrängt Skript", m.code == nil)
+        // Code-Block: Sprache raten (nur Einfärben) und Kopierknopf
+        let proben: [(String, String?)] = [
+            ("def f(x):\n    if x > 1:\n        return x\n    print(x)\n", "python"),
+            ("import SwiftUI\nstruct A: View {\n    var body: some View { Text(\"a\") }\n}\nfunc g() -> Int { 1 }\n", "swift"),
+            ("const a = 1;\nconsole.log(a);\nconst f = (x) => x + 1;\n", "js"),
+            ("SELECT name, alter FROM personen WHERE alter > 3\nORDER BY name;\n", "sql"),
+            ("{\"a\": 1, \"b\": [1, 2]}", "json"),
+            ("#!/bin/bash\necho hallo\ncd ..\n", "sh"),
+            ("Das ist nur ein Satz\nund noch einer\n", nil),
+        ]
+        pruefe("Sprache erkannt", proben.allSatisfy { Syntax.erkenne($0.0) == $0.1 })
+        let kp = w.appendingPathComponent("Kopieren.md")
+        try? "# Kopieren\n\nText davor\n\n```\ndef f(x):\n    if x > 1:\n        return x\n    print(x)\n```\n\nDanach\n".write(to: kp, atomically: true, encoding: .utf8)
+        m.neuLesen(); m.oeffne(kp); await t.warte(0.8)
+        if let ed = t.findeText(a.fenster.contentView!) as? Textansicht {
+            let brett = NSPasteboard(name: .init("heft.test")); brett.clearContents()
+            Textansicht.kopierBrett = brett
+            let s = ed.string as NSString
+            ed.setSelectedRange(NSRange(location: s.range(of: "return").location, length: 0)); await t.warte(0.3)
+            pruefe("Block erkannt", ed.gestaltung.codebloecke.count == 1)
+            let c = ed.gestaltung.codebloecke[0]
+            pruefe("Knopf sichtbar mit Cursor im Block", ed.kopierSichtbar(c) && ed.kopierRect(c) != nil)
+            if let k = ed.kopierRect(c) { pruefe("Klick auf Knopf kopiert", ed.kopierKlick(NSPoint(x: k.midX, y: k.midY))) }
+            pruefe("Kopie ohne Zäune", brett.string(forType: .string) == "def f(x):\n    if x > 1:\n        return x\n    print(x)")
+            pruefe("Allgemeine Zwischenablage unberührt", NSPasteboard.general.string(forType: .string) != brett.string(forType: .string))
+            ed.setSelectedRange(NSRange(location: 3, length: 0)); await t.warte(0.3)
+            pruefe("Cursor draußen: Knopf weg", !ed.kopierSichtbar(c))
+            ed.setzeCodeHover(c.location)
+            pruefe("Maus darüber: Knopf da", ed.kopierSichtbar(c))
+            ed.setSelectedRange(NSRange(location: s.range(of: "return").location, length: 0)); await t.warte(0.4)
+            t.bild("codeblock.png")
+            ed.setzeCodeHover(nil)
+        } else { pruefe("Editor gefunden", false) }
         if let k = t.suche(m.baum, "lab.py") { m.waehle(k) }
         await t.warte(0.6); t.bild("code.png")
         // Löschen: offene Seite mit ungesicherter Änderung in den Papierkorb, nichts wird neu angelegt

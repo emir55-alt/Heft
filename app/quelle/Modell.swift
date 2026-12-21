@@ -18,6 +18,8 @@ final class Heft: ObservableObject {
     @Published var modus: Modus = .schreiben { didSet { if modus == .seiten { vorschauPlanen(sofort: true) }; if modus == .graph { sichern() } } }
     let graph = GraphModell()
     @Published var ungesichert = false
+    @Published var verlauf = false            // Verlauf-Panel (⌘Y)
+    let verlaufModell = VerlaufModell()
     @Published var vorschau = Vorschau()
     @Published var aktuelleSeite = 1
     @Published var meldung: String?
@@ -147,7 +149,7 @@ final class Heft: ObservableObject {
     }
 
     /// Ändert nur die geänderte Stelle über den Textspeicher, damit Undo (⌘Z) das Datum zurücknimmt.
-    private func kopfAendern(_ neu: String) {
+    func kopfAendern(_ neu: String) {
         let alt = text
         guard neu != alt else { return }
         let a = Array(alt.utf16), n = Array(neu.utf16)
@@ -350,6 +352,7 @@ final class Heft: ObservableObject {
         sichernTimer?.invalidate()
         sichernTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.sichern() } }
         vorschauPlanen()
+        Git.planeAuto(self)
     }
 
     func sichern() {
@@ -372,6 +375,8 @@ final class Heft: ObservableObject {
 
     private func vorschauLaufen() {
         guard let s = seite else { return }
+        // Mermaid-Diagramme zuerst in den Cache rendern, dann dieselbe Vorschau noch einmal
+        if !Diagramm.fehlend(text).isEmpty { let t = text; Task { await Diagramm.sorge(t); if seite == s { vorschauLaufen() } }; return }
         lauf += 1
         let mein = lauf
         if vorschau.bilder.isEmpty { laedt = true; ladeStart = CACurrentMediaTime() }
@@ -400,7 +405,9 @@ final class Heft: ObservableObject {
         guard !ungesichert else { return }
         let ziel = s.deletingLastPathComponent().appendingPathComponent("PDF").appendingPathComponent(s.deletingPathExtension().lastPathComponent + ".pdf")
         withAnimation(Bewegung.auf) { pdf = .laeuft }
+        let t = text
         Task {
+            await Diagramm.sorge(t)
             let (von, nach) = (s.path, ziel.path)
             let r = await Task.detached { Kern.rufe(["pdf", von, nach]) }.value
             if r["ok"] as? Bool == true {

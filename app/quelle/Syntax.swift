@@ -26,6 +26,8 @@ enum Syntax {
             return Sprache(woerter: w("abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for if implements import instanceof int interface long new null package private protected public return short static super switch this throw throws true false try var void volatile while record"), zeile: cstil.zeile, block: cstil.block)
         case "js", "javascript", "ts", "typescript", "jsx", "tsx":
             return Sprache(woerter: w("async await break case catch class const continue debugger default delete do else export extends false finally for from function if import in instanceof let new null of return static super switch this throw true try typeof undefined var void while yield interface type enum implements readonly"), zeile: cstil.zeile, block: cstil.block, anfuehrung: [0x22, 0x27, 0x60])
+        case "swift":
+            return Sprache(woerter: w("actor as associatedtype async await break case catch class continue default defer deinit do else enum extension fallthrough false fileprivate for func guard if import in init inout internal is let nil nonisolated open operator override private protocol public repeat rethrows return self Self static struct subscript super switch throw throws true try typealias var where while some any"), zeile: cstil.zeile, block: cstil.block)
         case "sql":
             return Sprache(woerter: w("select from where and or not in is null like between join inner left right outer full cross on group by order having limit offset insert into values update set delete create table alter drop index view primary key foreign references unique default as distinct union all case when then else end exists count sum avg min max asc desc top with begin commit rollback"), zeile: ["--"], block: ("/*", "*/"), gross: false)
         case "sh", "bash", "zsh", "shell":
@@ -38,6 +40,32 @@ enum Syntax {
             return Sprache(woerter: w("true false null"), anfuehrung: [0x22])
         default: return nil
         }
+    }
+
+    /// Rät die Sprache eines Zauns ohne Angabe (nur zum Einfärben, die Datei bleibt unverändert). Gibt einen Namen für `sprache(_:)` oder nil.
+    /// shortcut: einfache Treffer-Punkte je Sprache, mindestens 2 nötig; bei Fehlgriffen Gewichte nachschärfen.
+    static func erkenne(_ code: String) -> String? {
+        let t = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count >= 6 else { return nil }
+        if (t.hasPrefix("{") && t.hasSuffix("}") || t.hasPrefix("[") && t.hasSuffix("]")), t.range(of: #""[^"\n]*"\s*:"#, options: .regularExpression) != nil { return "json" }
+        let regeln: [(String, [(String, Int)])] = [
+            ("html", [(#"(?i)<!doctype html|<html[ >]"#, 3), (#"</?(div|span|p|a|ul|li|body|head|h[1-6]|img|table|script|style)[ >/]"#, 2)]),
+            ("sql", [(#"(?im)^\s*select\b.+\bfrom\b"#, 3), (#"(?im)^\s*(insert\s+into|update\s+\w+\s+set|delete\s+from|create\s+table|alter\s+table|drop\s+table)\b"#, 3), (#"(?i)\b(where|group by|order by|inner join|left join)\b"#, 1)]),
+            ("sh", [(#"^#!/(usr/)?bin/(env )?(ba|z)?sh"#, 4), (#"(?m)^\s*(\$ |sudo |cd |ls\b|grep |echo |chmod |brew |git |npm |pip )"#, 2), (#"\bfi\b|\bdone\b|\besac\b|\$\{?\w+\}?"#, 1)]),
+            ("python", [(#"(?m)^\s*def \w+\(.*\)( -> [^:]+)?:\s*$"#, 3), (#"(?m)^\s*(if|elif|else|for|while|try|except|with|class)\b.*:\s*$"#, 2), (#"(?m)^(import \w+|from \w+ import )"#, 2), (#"\bprint\("#, 1), (#"\bself\.\w+|\bNone\b|\bTrue\b|\bFalse\b|\belif\b"#, 1)]),
+            ("swift", [(#"(?m)^\s*(import (SwiftUI|Foundation|UIKit|AppKit|Combine))"#, 4), (#"\bfunc \w+.*\{"#, 2), (#"\bguard (let|var)\b|\bif let \w+|->\s*\w+\s*\{"#, 2), (#"(?m)^\s*(struct|class|enum|extension|protocol|actor) \w+.*\{"#, 1), (#"\b(let|var) \w+(: \w+)? ="#, 1)]),
+            ("js", [(#"\bconsole\.log\("#, 3), (#"\bfunction\b.*\{|=>\s*[{(]|=>\s*\w"#, 2), (#"\b(const|let) \w+ ="#, 1), (#"===|!=="#, 1), (#"require\(|\bimport .* from ['"]"#, 2)]),
+            ("cs", [(#"\busing System|\bnamespace \w+|Console\.(Write|Read)"#, 3), (#"\b(public|private|internal) (static |async )*(void|int|string|bool|class|record)\b"#, 2)]),
+            ("java", [(#"System\.out\.print|public static void main"#, 4), (#"\bpublic class \w+|\bimport java\."#, 2)]),
+            ("css", [(#"(?m)^\s*[.#]?[\w-]+(\s*[,>+ ]\s*[.#]?[\w-]+)*\s*\{[^}]*:[^}]*;"#, 3), (#"(?m)^\s*(color|margin|padding|display|font-size|background)\s*:"#, 2)]),
+        ]
+        var beste: (String, Int)?
+        for (name, rs) in regeln {
+            var p = 0
+            for (re, w) in rs where t.range(of: re, options: .regularExpression) != nil { p += w }
+            if p >= 2, p > (beste?.1 ?? 0) { beste = (name, p) }
+        }
+        return beste?.0
     }
 
     private static func ident(_ c: UInt16, erst: Bool) -> Bool {

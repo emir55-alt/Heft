@@ -38,6 +38,7 @@ enum Hervorhebung {
     private static let fett2 = try! NSRegularExpression(pattern: "\\*\\*[^*\\n]+\\*\\*")
     private static let kursiv1 = try! NSRegularExpression(pattern: "(?<![*\\w])\\*[^*\\n]+\\*(?![*\\w])")
     private static let code1 = try! NSRegularExpression(pattern: "`[^`\\n]+`")
+    private static let mathe = try! NSRegularExpression(pattern: "\\$\\$[^$\\n]+\\$\\$|\\$[^\\s$]([^$\\n]*[^\\s$])?\\$(?!\\d)")   // "5 $ und 3 $" bleibt Text: nach $ kein Leerzeichen
     private static let durch = try! NSRegularExpression(pattern: "~~[^~\\n]+~~")
 
     static let versteckt: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 0.01), .foregroundColor: NSColor.clear]
@@ -152,7 +153,15 @@ enum Hervorhebung {
 
             if t.hasPrefix("```") {
                 zaun.toggle()
-                if zaun { zaunStart = voll.location; sprache = Syntax.sprache(t.dropFirst(3).split(whereSeparator: { $0 == " " || $0 == "`" }).first.map(String.init) ?? "") } else { g.codebloecke.append(NSRange(location: zaunStart, length: NSMaxRange(voll) - zaunStart)) }
+                if zaun {
+                    zaunStart = voll.location
+                    let angabe = t.dropFirst(3).split(whereSeparator: { $0 == " " || $0 == "`" }).first.map(String.init) ?? ""
+                    if angabe.isEmpty {   // ohne Sprache: raten, nur zum Einfärben
+                        let ende = s.range(of: "\n```", range: NSRange(location: pos, length: s.length - pos))
+                        let inhalt = s.substring(with: NSRange(location: pos, length: (ende.location == NSNotFound ? s.length : ende.location) - pos))
+                        sprache = Syntax.erkenne(inhalt).flatMap(Syntax.sprache)
+                    } else { sprache = Syntax.sprache(angabe) }
+                } else { g.codebloecke.append(NSRange(location: zaunStart, length: NSMaxRange(voll) - zaunStart)) }
                 ts.addAttributes([.font: mono(14), .foregroundColor: Farbe.leise, .paragraphStyle: codeAbsatz], range: voll)
                 if !aktiv {
                     let p = NSMutableParagraphStyle(); p.minimumLineHeight = 0.01; p.maximumLineHeight = 0.01; p.lineSpacing = 0; p.paragraphSpacing = 0
@@ -271,6 +280,7 @@ enum Hervorhebung {
         je(kursiv1) { schrift($0, kursiv) }
         je(durch) { ts.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: $0) }
         je(code1) { ts.addAttributes([.font: mono(14), .backgroundColor: Farbe.nt(0.08)], range: $0) }
+        je(mathe) { ts.addAttributes([.font: NSFont(descriptor: NSFont.systemFont(ofSize: 16).fontDescriptor.withDesign(.serif) ?? NSFont.systemFont(ofSize: 16).fontDescriptor, size: 16) ?? NSFont.systemFont(ofSize: 16), .foregroundColor: Farbe.nt(0.55)], range: $0) }   // shortcut: nur einzeilige Formeln, mehrzeilige $$-Blöcke bleiben normaler Text
         link.matches(in: t, range: r).forEach { m in
             let g = NSRange(location: off + m.range(at: 1).location, length: m.range(at: 1).length)
             ts.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue], range: g)

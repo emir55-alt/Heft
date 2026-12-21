@@ -1,0 +1,36 @@
+#!/bin/zsh
+# Heft im Terminal. Ist ein Link auf diese Datei im PATH (Heft > Ablage > Terminal-Befehl installieren…), geht:
+#   heft <Seite>          Seite in Heft öffnen (Name oder Pfad)
+#   heft neu "Titel" [Text]   neue Seite anlegen und öffnen
+#   heft suche "Text"     im Tresor suchen, Ausgabe: Pfad:Zeile: Ausschnitt
+set -u
+HIER=${0:A:h}                              # löst den Link auf: .../Heft.app/Contents/Resources/bin
+KERN=${HEFT_KERN:-$HIER/../../MacOS/heft-kern}
+
+kodiere() {   # Prozent-Kodierung Byte für Byte
+  emulate -L zsh
+  local LC_ALL=C s=$1 o= c i
+  for ((i = 1; i <= ${#s}; i++)); do
+    c=${s[i]}
+    if [[ $c == [A-Za-z0-9._~-] ]]; then o+=$c; else o+=$(printf '%%%02X' "'$c"); fi
+  done
+  print -r -- $o
+}
+oeffne() { if [[ -n ${HEFT_NUR_URL:-} ]]; then print -r -- "$1"; else /usr/bin/open "$1"; fi; }   # HEFT_NUR_URL: Test, URL nur ausgeben
+
+case ${1:-} in
+  ""|-h|--help) print "Aufruf: heft <Seite> | heft neu \"Titel\" [Text] | heft suche \"Text\""; [[ -z ${1:-} ]] && exit 1; exit 0 ;;
+  neu)
+    [[ -n ${2:-} ]] || { print -u2 "heft neu: Titel fehlt"; exit 1; }
+    u="heft://neu?titel=$(kodiere "$2")"
+    [[ -n ${3:-} ]] && u+="&text=$(kodiere "$3")"
+    oeffne "$u" ;;
+  suche)
+    [[ -n ${2:-} ]] || { print -u2 "heft suche: Suchtext fehlt"; exit 1; }
+    if [[ -z ${HEFT_ROOT:-} ]]; then
+      w=$(/usr/bin/defaults read local.heft.app wurzel 2>/dev/null) && export HEFT_ROOT=${w/#\~/$HOME}
+    fi
+    [[ -x $KERN ]] || { print -u2 "heft-kern nicht gefunden: $KERN"; exit 1; }
+    "$KERN" suche "$2" | /usr/bin/sed -E 's/^\{"ausschnitt":"(.*)","pfad":"([^"]*)","zeile":([0-9]+)\}$/\2:\3: \1/; s/\\"/"/g' ;;
+  *) oeffne "heft://open?seite=$(kodiere "$*")" ;;
+esac

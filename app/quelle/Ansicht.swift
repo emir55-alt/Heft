@@ -18,6 +18,7 @@ struct Wurzel: View {
                     }.padding(.trailing, 10).padding(.bottom, 10).padding(.top, 52).transition(.opacity)
                 }
                 Werkzeugleiste(m: m)
+                if m.verlauf { VerlaufPanel(m: m, v: m.verlaufModell).padding(.top, 56).padding(.trailing, 12).padding(.bottom, 12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing) }
             }
         }
         .background(Color(nsColor: Farbe.grund)).ignoresSafeArea()

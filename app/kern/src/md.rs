@@ -115,7 +115,7 @@ fn callout(body: &str) -> Option<String> {
 
 /// Mit `marken`: vor jedem Block der obersten Ebene steht ein unsichtbares `<bN>`; Rückgabe sind die Byte-Bereiche der Blöcke.
 pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(usize, usize)>) {
-    let opts = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+    let opts = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS | Options::ENABLE_MATH;
     let mut st: Vec<String> = vec![String::new()];
     let mut lists: Vec<bool> = vec![]; // true = nummeriert
     let mut zitat = 0usize; // Tiefe verschachtelter Zitate
@@ -183,6 +183,13 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
             Event::End(t) => match t {
                 TagEnd::CodeBlock => {
                     let c = code.take().unwrap_or_default();
+                    if lang == "mermaid" {
+                        if let Some(svg) = diagramm_svg(&c, ordner) {
+                            andere = true;
+                            st.last_mut().unwrap().push_str(&format!("#align(center, block(breakable: false, image(bytes({}), format: \"svg\")))\n\n", lit(&svg)));
+                            continue;
+                        }
+                    }
                     let l = if lang.is_empty() { String::new() } else { format!("lang: {}, ", lit(&lang)) };
                     let o = st.last_mut().unwrap();
                     o.push_str(&format!("#raw(block: true, {l}{})\n\n", lit(c.trim_end_matches('\n'))));
@@ -263,6 +270,8 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
                     st.last_mut().unwrap().push_str(&e);
                 }
             }
+            Event::InlineMath(s) => { andere = true; call = true; st.last_mut().unwrap().push_str(&mathe(&s, false)); }
+            Event::DisplayMath(s) => { andere = true; call = true; st.last_mut().unwrap().push_str(&mathe(&s, true)); }
             Event::Code(s) => { andere = true; call = true; st.last_mut().unwrap().push_str(&format!("#raw({})", lit(&s))); }
             Event::Html(h) if h.trim() == UMBRUCH => st.last_mut().unwrap().push_str("#pagebreak()\n\n"),
             // `List<String>`, `a <b> c`: als Text zeigen statt verschlucken; Kommentare bleiben unsichtbar, <br> bricht um.
@@ -283,6 +292,52 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
     let _ = in_head;
     if marken { st[0].push_str(&format!("#metadata(none) <b{}>\n", blocks.len())); }
     (st.pop().unwrap(), blocks)
+}
+
+thread_local! { pub static MATHE_AN: std::cell::Cell<bool> = const { std::cell::Cell::new(true) }; }
+
+/// Typst-Definitionen für das, was mitex ausgibt (Wurzel, fette Schrift, Matrizen, Text in Formeln).
+pub const MATHE_HELFER: &str = r##"#show math.equation: set text(font: ("New Computer Modern Math", "STIX Two Math", "Cambria Math"))
+#let textmath(it) = math.upright(it)
+#let mitexmathbf(it) = math.bold(it)
+#let mitexsqrt(..a) = { let p = a.pos(); if p.len() == 1 { math.sqrt(p.at(0)) } else { math.root(p.at(0), p.at(1)) } }
+#let pmatrix(..a) = math.mat(delim: "(", ..a)
+#let bmatrix(..a) = math.mat(delim: "[", ..a)
+#let Bmatrix(..a) = math.mat(delim: "{", ..a)
+#let vmatrix(..a) = math.mat(delim: "|", ..a)
+#let Vmatrix(..a) = math.mat(delim: "||", ..a)
+#let matrix(..a) = math.mat(delim: none, ..a)
+#let operatorname(it) = math.op(it)
+#let aligned(it) = it
+#let dfrac(a, b) = math.display(math.frac(a, b))
+#let tfrac(a, b) = math.inline(math.frac(a, b))
+"##;
+
+/// Schlüssel eines Mermaid-Blocks im Cache: SHA-256 des getrimmten Codes, hex, die ersten 16 Zeichen. Swift rechnet identisch (Diagramm.swift).
+pub fn diagramm_hash(code: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(code.trim().as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Gerendertes Diagramm aus `.heft/diagramme/<hash>.svg` des nächsten Ordners darüber, der es hat (Tresor-Wurzel); sonst bleibt der Block Code.
+pub fn diagramm_svg(code: &str, ordner: &Path) -> Option<String> {
+    let name = format!(".heft/diagramme/{}.svg", diagramm_hash(code));
+    ordner.ancestors().map(|a| a.join(&name)).find(|f| f.is_file()).and_then(|f| std::fs::read_to_string(f).ok()).filter(|s| s.contains("<svg"))
+}
+
+/// LaTeX-Formel -> Typst. Kaputte oder unbekannte Formeln erscheinen als Code, nie als Fehler der Seite.
+fn mathe(latex: &str, block: bool) -> String {
+    let t = latex.trim();
+    if MATHE_AN.with(|m| m.get()) && !t.is_empty() {
+        if let Ok(c) = mitex::convert_math(t, None) {
+            // n-te Wurzel: mitex liefert den Index als `\\[3 \\]`; hier zu einem normalen Argument machen
+            let c = c.replace("mitexsqrt(\\[", "mitexsqrt(").replace("\\],", ",");
+            let c = c.trim();
+            let ok = !c.is_empty() && typst::syntax::parse(&format!("${c}$")).errors_and_warnings().0.is_empty();
+            if ok { return if block { format!("$ {c} $") } else { format!("${c}$") }; }
+        }
+    }
+    if block { format!("#block(raw(block: true, {}))", lit(t)) } else { format!("#raw({})", lit(t)) }
 }
 
 #[cfg(test)]
@@ -326,5 +381,38 @@ mod tests {
         assert!(beginnt_mit_h1("# Kopf"));
         assert!(!beginnt_mit_h1("---\ntitel: x\n---\nText\n# spaeter"));
         assert!(!beginnt_mit_h1("## Zwei"));
+    }
+
+    #[test]
+    fn mathe_inline_block_kaputt_und_dollar() {
+        let i = to_typst("Es gilt $\\frac{a}{b}$ hier.\n");
+        assert!(i.contains("$frac(a ,b )$"), "{i}");
+        let b = to_typst("$$\\sum_{i=1}^n i$$\n");
+        assert!(b.contains("$ sum _(i = 1 )^(n ) i $"), "{b}");
+        let k = to_typst("Kaputt $\\foo{x}$ Ende\n");
+        assert!(k.contains("#raw(") && k.contains("foo"), "{k}");
+        let d = to_typst("Das kostet 5 $ und 3 $ zusammen.\n");
+        assert!(!d.contains("#raw(") && d.contains("5 \\$ und 3 \\$"), "{d}");
+        let w = to_typst("Das kostet $5 und $6.\n");
+        assert!(w.contains("Das kostet"), "{w}");
+    }
+
+    #[test]
+    fn mermaid_mit_und_ohne_cache() {
+        let code = "graph TD\n  A-->B\n";
+        let ohne = to_typst_marken(&format!("```mermaid\n{code}```\n"), false, Path::new("/nichts")).0;
+        assert!(ohne.contains("lang: \"mermaid\"") && !ohne.contains("image("), "{ohne}");
+        let w = std::env::temp_dir().join(format!("heft-mermaid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&w);
+        std::fs::create_dir_all(w.join(".heft/diagramme")).unwrap();
+        std::fs::create_dir_all(w.join("unter")).unwrap();
+        std::fs::write(w.join(format!(".heft/diagramme/{}.svg", diagramm_hash(code))), "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"></svg>").unwrap();
+        let mit = to_typst_marken(&format!("```mermaid\n{code}```\n"), false, &w.join("unter")).0;
+        assert!(mit.contains("image(bytes(") && !mit.contains("lang:"), "{mit}");
+        // Hash-Festwert: Swift (Diagramm.hash) muss denselben Wert liefern
+        assert_eq!(diagramm_hash("  graph TD\n  A-->B\n\n"), diagramm_hash(code));
+        assert_eq!(diagramm_hash("graph TD\n  A-->B").len(), 16);
+        println!("HASH {}", diagramm_hash("graph TD\n  A-->B"));
+        let _ = std::fs::remove_dir_all(&w);
     }
 }

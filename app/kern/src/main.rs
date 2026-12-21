@@ -6,6 +6,7 @@ mod links;
 mod md;
 mod tresor;
 mod vorlage;
+mod web;
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -61,10 +62,17 @@ fn setze(md_pfad: &Path, text_aus: Option<&Path>, marken: bool) -> Result<(Paged
     let titel = md::titel(&text).unwrap_or_else(|| md_pfad.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
     let (body, bloecke) = md::to_typst_marken(&text, marken, &ordner);
     let kopf = if md::beginnt_mit_h1(&text) { String::new() } else { format!("#heading(level: 1)[#{}]\n\n", md::lit(&titel)) };
-    let src = format!("{}\n{}\n{}{}", vorlage::regeln(&v), md::BILD_HELFER, kopf, body);
+    let src = format!("{}\n{}\n{}\n{}{}", vorlage::regeln(&v), md::BILD_HELFER, md::MATHE_HELFER, kopf, body);
     let w = HeftWorld::new(&ordner, src);
     match typst::compile::<PagedDocument>(&w).output {
         Ok(d) => Ok((d, v, bloecke)),
+        // Sicherheitsnetz: scheitert die Seite mit Formeln, setzen wir sie noch einmal mit allen Formeln als Code
+        Err(_) if text.contains('$') && md::MATHE_AN.with(|m| m.get()) => {
+            md::MATHE_AN.with(|m| m.set(false));
+            let r = setze(md_pfad, text_aus, marken);
+            md::MATHE_AN.with(|m| m.set(true));
+            r
+        }
         Err(e) => Err(Fehler("setzen", e.iter().map(|x| x.message.to_string()).collect::<Vec<_>>().join("; "))),
     }
 }
@@ -166,7 +174,8 @@ fn fuehre(a: &[&str]) -> Result<Value, Fehler> {
         }
         // Dienst-Auftrag für die Graph-Ansicht: `md` trägt hier den Tresor-Pfad.
         ["graph", wurzel, _] => { let mut g = tresor::graph(&tresor::lade(Path::new(wurzel))); g["ok"] = true.into(); Ok(g) }
-        _ => Err(Fehler("other", "Aufruf: heft-kern seiten <md> <png-ordner> [--text <datei>] | pdf <md> <ziel.pdf> | vorlage-docx <datei.docx> <formatvorlage.toml> | dienst".into())),
+        ["website", wurzel, ziel] => web::exportiere(Path::new(wurzel), Path::new(ziel)).map(|n| json!({"ok": true, "seiten": n, "ziel": ziel})).map_err(|e| Fehler("website", e)),
+        _ => Err(Fehler("other", "Aufruf: heft-kern seiten <md> <png-ordner> [--text <datei>] | pdf <md> <ziel.pdf> | vorlage-docx <datei.docx> <formatvorlage.toml> | website <tresor> <ziel-ordner> | dienst".into())),
     }
 }
 

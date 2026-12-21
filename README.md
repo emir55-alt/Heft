@@ -21,6 +21,14 @@ A macOS editor on top of a folder of Markdown files, with clean PDF output via T
 - **English and German**: switch the interface with the EN/DE button next to the theme toggle. On first launch Heft follows the system language.
 - **Light and dark mode**.
 - **Command line** `heft-kern` with JSON output (`liste`, `suche`, `verweise`, `graph`, `gliederung`), so scripts and AI assistants can find their way around the vault.
+- **Command palette** (⌘⇧P): every menu action and block, with fuzzy search.
+- **Git history per page** (⌘Y): versions of the open page with a line diff and one-click restore (undoable). Save a version with ⌘⇧S; automatic versions every 5 minutes are optional and off by default. Needs a vault that is (or can become) a Git repo.
+- **Math** with `$…$` and `$$…$$` (LaTeX syntax) in the PDF. Broken formulas fall back to code, a lone `$` stays text.
+- **Mermaid diagrams**: a ```` ```mermaid ```` block becomes a diagram in the PDF, rendered offline with a bundled mermaid.js.
+- **Code blocks** with syntax colors, a copy button and language detection.
+- **Terminal and links**: `heft <page>`, `heft neu "Title"`, `heft suche "text"` and `heft://open?seite=…` / `heft://neu?titel=…` URLs. Install the command via File > Install Terminal Command….
+- **Templates and daily notes**: every `.md` in `Vorlagen/` or `Templates/` appears in the `/` menu, with `{{datum}}`, `{{zeit}}`, `{{titel}}`. ⌘D opens today's daily note.
+- **Website export**: the whole vault as static HTML with working links, images and diagrams, no JavaScript (`heft-kern website <vault> <target>` or File > Export as Website…).
 
 | `/` menu | Search |
 |---|---|
@@ -41,6 +49,9 @@ A macOS editor on top of a folder of Markdown files, with clean PDF output via T
 | Links | Select text and paste a URL to turn it into a link |
 | Views | ⌘1 Write, ⌘2 Pages, ⌘3 Graph, Esc leaves the graph |
 | Pages | ⌥⌘↑ / ⌥⌘↓ previous or next page in the sidebar |
+| Command palette | ⌘⇧P, ↑ ↓ or Tab ⇧Tab, Return runs |
+| History | ⌘Y shows versions, ⌘⇧S saves a version |
+| Daily note | ⌘D |
 
 ## Structure
 
@@ -70,7 +81,7 @@ The app has test modes that run without a visible window in a throwaway folder a
 V=$(mktemp -d); HEFT_TEST=slash HEFT_ROOT=$V HEFT_OUT=$V app/Heft.app/Contents/MacOS/heft
 ```
 
-Other modes include `sichern`, `suche`, `tabelle`, `verweise`, `graph` and `vorlage`. Test the Rust core with `cd app/kern && cargo test`.
+Other modes include `sichern`, `suche`, `tabelle`, `verweise`, `graph`, `vorlage`, `tasten`, `palette`, `verlauf`, `diagramm`, `links`, `vorlagen` and `website` (or run `zsh app/test-lauf.sh <mode>`). Test the Rust core with `cd app/kern && cargo test`.
 
 ## Status
 
@@ -79,3 +90,5 @@ Heft is a work in progress. Known gaps: no `.docx` export yet, macOS only. Error
 ## License
 
 MIT, see [LICENSE](LICENSE). Anyone may use, modify and share the code.
+
+mermaid.js (MIT) is bundled in `app/ressourcen/`, see [THIRD_PARTY_LICENSES.md](app/THIRD_PARTY_LICENSES.md).

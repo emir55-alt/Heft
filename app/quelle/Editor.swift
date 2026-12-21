@@ -115,6 +115,7 @@ final class Textansicht: NSTextView {
         for k in gestaltung.kaestchen where NSMaxRange(k) <= s.length {
             if let b = kasten(k), b.insetBy(dx: -4, dy: -4).contains(p) { umschalten(k); return }
         }
+        if kopierKlick(p) { return }
         if griffDown(p) { return }
         if hinweisKlick(p) { return }
         if bildKlick(p) { return }

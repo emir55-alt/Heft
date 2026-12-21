@@ -114,6 +114,8 @@ final class BlockZustand {
     var rueck: Rueckverweise?
     var flug: NSView?
     var spur: NSTrackingArea?
+    var codeHover: Int?                    // Anfang des Code-Blocks unter der Maus
+    var kopiert: (ort: Int, wann: Date)?   // für "Kopiert" neben dem Knopf
 }
 
 extension Textansicht {
@@ -240,10 +242,79 @@ extension Textansicht {
         super.mouseMoved(with: e)
         guard bz.quelle == nil else { return }
         let p = convert(e.locationInWindow, from: nil)
+        setzeCodeHover(codeBlock(bei: p)?.location)
         setzeHover(p.x < textContainerOrigin.x - 40 || p.x > bounds.width - textContainerOrigin.x + 20 ? nil : blockIndex(bei: p.y))
     }
 
-    override func mouseExited(with e: NSEvent) { super.mouseExited(with: e); if bz.quelle == nil { setzeHover(nil) } }
+    override func mouseExited(with e: NSEvent) { super.mouseExited(with: e); setzeCodeHover(nil); if bz.quelle == nil { setzeHover(nil) } }
+
+    // MARK: Code kopieren
+
+    static var kopierBrett = NSPasteboard.general   // Tests: ein benanntes Brett, nie die echte Zwischenablage
+    static let codeEtikett: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular), .foregroundColor: Farbe.nt(0.4)]
+
+    func codeSprache(_ c: NSRange) -> String {
+        let s = string as NSString
+        return s.substring(with: s.lineRange(for: NSRange(location: c.location, length: 0))).trimmingCharacters(in: .whitespacesAndNewlines).drop { $0 == "`" }.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Inhalt ohne die Zaunzeilen.
+    func codeInhalt(_ c: NSRange) -> String {
+        var z = (string as NSString).substring(with: c).trimmingCharacters(in: .newlines).components(separatedBy: "\n")
+        if !z.isEmpty { z.removeFirst() }
+        if let l = z.last, l.hasPrefix("```") { z.removeLast() }
+        return z.joined(separator: "\n")
+    }
+
+    func codeBlock(bei p: NSPoint) -> NSRange? {
+        let s = string as NSString, x0 = textContainerOrigin.x
+        guard p.x >= x0, p.x <= bounds.width - x0 else { return nil }
+        return gestaltung.codebloecke.first { NSMaxRange($0) <= s.length && (rect($0).map { p.y >= $0.minY - 4 && p.y <= $0.maxY + 4 } ?? false) }
+    }
+
+    /// Knopf oben rechts im Block, links neben dem Sprachetikett.
+    func kopierRect(_ c: NSRange) -> NSRect? {
+        guard NSMaxRange(c) <= (string as NSString).length, let r = rect(c) else { return nil }
+        var rechts = bounds.width - textContainerOrigin.x - 12
+        let l = codeSprache(c)
+        if !l.isEmpty { rechts -= (l as NSString).size(withAttributes: Self.codeEtikett).width + 10 }
+        return NSRect(x: rechts - 16, y: r.minY - 4 + 3, width: 16, height: 16)
+    }
+
+    func kopierSichtbar(_ c: NSRange) -> Bool {
+        let o = selectedRange().location
+        return bz.codeHover == c.location || (o >= c.location && o <= NSMaxRange(c))
+    }
+
+    func setzeCodeHover(_ n: Int?) {
+        guard n != bz.codeHover else { return }
+        for o in [bz.codeHover, n] { if let o, let c = gestaltung.codebloecke.first(where: { $0.location == o }), let k = kopierRect(c) { setNeedsDisplay(k.insetBy(dx: -70, dy: -4)) } }
+        bz.codeHover = n
+    }
+
+    func kopierKlick(_ p: NSPoint) -> Bool {
+        guard let c = gestaltung.codebloecke.first(where: { kopierSichtbar($0) && (kopierRect($0)?.insetBy(dx: -4, dy: -4).contains(p) ?? false) }) else { return false }
+        kopiere(c)
+        return true
+    }
+
+    func kopiere(_ c: NSRange) {
+        Self.kopierBrett.clearContents(); Self.kopierBrett.setString(codeInhalt(c), forType: .string)
+        bz.kopiert = (c.location, Date())
+        needsDisplay = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { [weak self] in self?.needsDisplay = true }
+    }
+
+    private func zeichneKopieren(_ c: NSRange) {
+        guard kopierSichtbar(c), let k = kopierRect(c) else { return }
+        if let q = bz.kopiert, q.ort == c.location, Date().timeIntervalSince(q.wann) < 1.2 {
+            let t = T("Kopiert", "Copied") as NSString
+            let g = t.size(withAttributes: Self.codeEtikett)
+            t.draw(at: NSPoint(x: k.maxX - g.width, y: k.midY - g.height / 2), withAttributes: Self.codeEtikett)
+        } else {
+            bild(symbol("doc.on.doc", Farbe.nt(bz.codeHover == c.location ? 0.6 : 0.4), 12), mitte: NSPoint(x: k.midX, y: k.midY))
+        }
+    }
 
     func griffDown(_ p: NSPoint) -> Bool {
         guard let h = bz.hover, let g = griffRect(h), g.insetBy(dx: -6, dy: -6).contains(p) else { return false }
@@ -340,10 +411,10 @@ extension Textansicht {
             guard let r = rect(l) else { continue }
             Farbe.nt(0.25).setFill(); NSRect(x: x0 + 5, y: r.midY - 0.5, width: breite - 10, height: 1).fill()
         }
-        let etikett: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular), .foregroundColor: Farbe.nt(0.4)]
+        let etikett = Self.codeEtikett
         for c in gestaltung.codebloecke where NSMaxRange(c) <= s.length {
-            let z = s.lineRange(for: NSRange(location: c.location, length: 0))
-            let sprache = s.substring(with: z).trimmingCharacters(in: .whitespacesAndNewlines).drop { $0 == "`" }.trimmingCharacters(in: .whitespaces)
+            zeichneKopieren(c)
+            let sprache = codeSprache(c)
             guard !sprache.isEmpty, let r = rect(c) else { continue }
             let g = (sprache as NSString).size(withAttributes: etikett)
             (sprache as NSString).draw(at: NSPoint(x: x0 + breite - 12 - g.width, y: r.minY - 4 + 5), withAttributes: etikett)

@@ -16,7 +16,10 @@ mv -f "$NEU/heft" "$A/MacOS/heft"
 cp kern/target/release/heft-kern "$NEU/heft-kern" && mv -f "$NEU/heft-kern" "$A/MacOS/heft-kern"
 rm -rf "$A/Resources/beispiel"; cp -R beispiel "$A/Resources/beispiel"
 cp kern/standard.toml "$A/Resources/standard.toml"
-cp symbol/Heft.icns "$A/Resources/Heft.icns"
+mkdir -p "$A/Resources/bin" && cp bin/heft "$A/Resources/bin/heft" && chmod +x "$A/Resources/bin/heft"   # Terminal-Befehl, siehe quelle/Verknuepfung.swift
+cp ressourcen/mermaid.min.js "$A/Resources/mermaid.min.js"   # Mermaid (MIT), offline gerendert, siehe THIRD_PARTY_LICENSES.md
+cp THIRD_PARTY_LICENSES.md "$A/Resources/THIRD_PARTY_LICENSES.md"
+cp symbol/Heft.icns "$A/Resources/Heft.icns"   # Papierkranich, neu erzeugen mit python3 symbol/bauen.py fertig
 cat > "$A/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -30,6 +33,7 @@ cat > "$A/Info.plist" <<P
 <key>CFBundleLocalizations</key><array><string>de</string></array>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Heft-Link</string><key>CFBundleURLSchemes</key><array><string>heft</string></array></dict></array>
 <key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Word-Dokument</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array><string>org.openxmlformats.wordprocessingml.document</string></array></dict></array>
 </dict></plist>
 P
