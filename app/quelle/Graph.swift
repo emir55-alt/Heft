@@ -1,0 +1,464 @@
+// Graph-Ansicht: Seiten als Punkte, [[Verweise]] als Linien. Daten kommen vom Kern ("graph"), Layout und Zeichnen sind hier.
+// Der Zeitgeber läuft nur, solange sich etwas bewegt (Layout, Kamera, Hervorhebung); in Ruhe ist er aus.
+import SwiftUI
+import AppKit
+
+final class GraphModell: ObservableObject {
+    struct Knoten { var id: String, titel: String, ordner: String, grad: Int, x = 0.0, y = 0.0, vx = 0.0, vy = 0.0, licht = 1.0, ziel = 1.0, grau = 1.0, fix = false, zx = 0.0, zy = 0.0, arm = 0 }
+    @Published private(set) var tick = 0
+    @Published private(set) var laedt = false   // Skelett bis die Daten da sind (mind. 250 ms)
+    private(set) var knoten: [Knoten] = []
+    private(set) var kanten: [(Int, Int)] = []
+    private var nachbarn: [[Int]] = []
+    var zoom = 1.0, px = 0.0, py = 0.0          // Bildschirm = Mitte + (Welt * zoom) + (px, py)
+    var groesse = CGSize(width: 900, height: 600)
+    private(set) var passZoom = 1.0             // Zoom, bei dem alles ins Bild passt: Namen blenden erst beim Hineinzoomen ein
+    var randOben = 64.0
+    private(set) var hover: Int?
+    private var gezogen: Int?
+    private var kameraFrei = false              // Nutzer hat gezoomt/verschoben: Kamera folgt dem Layout nicht mehr
+    private(set) var alpha = 0.0
+    private var alphaZiel = 0.0
+    private var fallStart = 0.0
+    private(set) var zeitgeber: Timer?
+    private(set) var ticks = 0
+    var onClick: (String) -> Void = { _ in }
+    static let fallDauer = 0.6
+
+    var laeuft: Bool { zeitgeber != nil }
+
+    // Galaxie dreht sich langsam um die Mitte; bei Hover/Ziehen bremst sie weich ab. Läuft nur, solange die Ansicht sichtbar ist (TimelineView).
+    private(set) var drehung = 0.0
+    private(set) var armRadius = 0.0, armZahl = 0
+    private var tempo = 0.0, zuletztZeit = 0.0
+    func fortschreiten(_ t: Double) {
+        let dt = min(max(t - zuletztZeit, 0), 0.1); zuletztZeit = t
+        let ziel = hover != nil || gezogen != nil || Bewegung.still ? 0 : 2 * Double.pi / 300
+        tempo += (ziel - tempo) * min(dt * 2.5, 1)
+        drehung += tempo * dt
+    }
+
+    func lade(wurzel: URL) async {
+        let t0 = CACurrentMediaTime()
+        if knoten.isEmpty { laedt = true }
+        let r = await Task.detached { Kern.rufe(["graph", wurzel.path, ""]) }.value
+        let rest = 0.25 - (CACurrentMediaTime() - t0)
+        if laedt && rest > 0 { try? await Task.sleep(nanoseconds: UInt64(rest * 1e9)) }
+        setze(r)
+        withAnimation(Bewegung.ueber) { laedt = false }
+    }
+
+    func setze(_ r: [String: Any]) {
+        let ks = (r["knoten"] as? [[String: Any]]) ?? []
+        let ordner = Array(Set(ks.compactMap { $0["ordner"] as? String })).sorted()
+        knoten = ks.enumerated().map { i, k in
+            var n = Knoten(id: k["id"] as? String ?? "", titel: k["titel"] as? String ?? "", ordner: k["ordner"] as? String ?? "", grad: k["grad"] as? Int ?? 0)
+            // Ordner nur über vier Graustufen; Start dicht an der Mitte (goldener Winkel), von dort "fällt" das Layout auf
+            n.grau = [1.0, 0.78, 0.6, 0.45][(ordner.firstIndex(of: n.ordner) ?? 0) % 4]
+            let w = Double(i) * 2.39996, rr = 6 * Double(i + 1).squareRoot()
+            n.x = cos(w) * rr; n.y = sin(w) * rr
+            return n
+        }
+        // Spiralarme: jedes oberste Fach bekommt einen Arm, Unterordner liegen darauf nebeneinander und bilden Sternhaufen
+        let faecher = Array(Set(knoten.map { $0.ordner.split(separator: "/").first.map(String.init) ?? "" })).sorted()
+        let R = 18 * Double(max(knoten.count, 4)).squareRoot()
+        armRadius = R; armZahl = faecher.count
+        for (f, fach) in faecher.enumerated() {
+            let ids = knoten.indices.filter { (knoten[$0].ordner.split(separator: "/").first.map(String.init) ?? "") == fach }
+                .sorted { (knoten[$0].ordner, knoten[$0].id) < (knoten[$1].ordner, knoten[$1].id) }
+            let basis = 2 * Double.pi * Double(f) / Double(max(faecher.count, 1))
+            for (j, i) in ids.enumerated() {
+                let t = (Double(j) + 0.5) / Double(ids.count)
+                let r = R * (0.14 + 0.86 * t), w = basis + 2.4 * t
+                let h1 = Galaxie.hash(i * 2 + 1) - 0.5, h2 = Galaxie.hash(i * 2 + 2) - 0.5
+                let quer = R * 0.16 * (0.35 + t) * h1
+                knoten[i].zx = cos(w) * r - sin(w) * quer + h2 * 10
+                knoten[i].zy = sin(w) * r + cos(w) * quer + h2 * 10
+                knoten[i].arm = f
+            }
+        }
+        let idx = Dictionary(uniqueKeysWithValues: knoten.enumerated().map { ($1.id, $0) })
+        kanten = ((r["kanten"] as? [[String: Any]]) ?? []).compactMap { k in
+            guard let a = (k["von"] as? String).flatMap({ idx[$0] }), let b = (k["nach"] as? String).flatMap({ idx[$0] }) else { return nil }
+            return (a, b)
+        }
+        nachbarn = Array(repeating: [], count: knoten.count)
+        for (a, b) in kanten { nachbarn[a].append(b); nachbarn[b].append(a) }
+        hover = nil; gezogen = nil; kameraFrei = false; zoom = 1; px = 0; py = 0
+        alpha = 1; alphaZiel = 0
+        fallStart = CACurrentMediaTime()
+        if Bewegung.still {
+            for _ in 0..<500 { schritt() }
+            alpha = 0; fitte(1); tick += 1
+        } else { wecke() }
+    }
+
+    // MARK: Layout (Abstoßung, Federn an Kanten, Zentrierung, Dämpfung)
+
+    func schritt() {
+        let n = knoten.count
+        guard n > 0 else { return }
+        alpha += (alphaZiel - alpha) * 0.03
+        knoten.withUnsafeMutableBufferPointer { k in
+            for i in 0..<n {
+                for j in (i + 1)..<max(n, i + 1) {
+                    var dx = k[j].x - k[i].x, dy = k[j].y - k[i].y
+                    var d2 = dx * dx + dy * dy
+                    if d2 < 1 { dx = Double(i - j) * 0.01 + 0.1; dy = 0.1; d2 = 1 }
+                    d2 = max(d2, 25)
+                    let w = 60 * alpha / d2
+                    k[i].vx -= dx * w; k[i].vy -= dy * w; k[j].vx += dx * w; k[j].vy += dy * w
+                }
+            }
+            for (a, b) in kanten {
+                let dx = k[b].x - k[a].x, dy = k[b].y - k[a].y
+                let d = max((dx * dx + dy * dy).squareRoot(), 0.01)
+                let f = (d - 55) / d * 0.35 * alpha
+                k[a].vx += dx * f; k[a].vy += dy * f; k[b].vx -= dx * f; k[b].vy -= dy * f
+            }
+            for i in 0..<n {
+                k[i].vx += (k[i].zx - k[i].x) * 0.035 * alpha; k[i].vy += (k[i].zy - k[i].y) * 0.035 * alpha
+                if k[i].fix { k[i].vx = 0; k[i].vy = 0; continue }
+                k[i].vx *= 0.6; k[i].vy *= 0.6
+                k[i].x += k[i].vx; k[i].y += k[i].vy
+            }
+        }
+    }
+
+    // MARK: Kamera
+
+    /// Zoom und Verschiebung so, dass alles ins Fenster passt (`t` = Anteil des Weges, 1 = sofort).
+    private func fitte(_ t: Double) {
+        guard !knoten.isEmpty else { return }
+        let n = Double(knoten.count)
+        let mx = knoten.reduce(0) { $0 + $1.x } / n, my = knoten.reduce(0) { $0 + $1.y } / n
+        let r = max(knoten.map { hypot($0.x - mx, $0.y - my) }.max()!, 30)
+        let aw = groesse.width - 100, ah = groesse.height - randOben - 40
+        let z = min(max(min(aw, ah) / (2 * r), 0.1), 1.6)
+        let (cs, sn) = (cos(drehung), sin(drehung))
+        let tx = -(mx * cs - my * sn) * z, ty = -(mx * sn + my * cs) * z + (randOben - 20) / 2
+        passZoom = z
+        zoom += (z - zoom) * t; px += (tx - px) * t; py += (ty - py) * t
+    }
+
+    private func kameraFern() -> Bool {
+        guard !kameraFrei, !knoten.isEmpty else { return false }
+        let (z, x, y) = (zoom, px, py)
+        fitte(0.2)
+        let fern = abs(zoom - z) > 0.0005 || abs(px - x) > 0.05 || abs(py - y) > 0.05
+        return fern
+    }
+
+    func bildschirm(_ x: Double, _ y: Double) -> CGPoint {
+        let (cs, sn) = (cos(drehung), sin(drehung))
+        return CGPoint(x: groesse.width / 2 + (x * cs - y * sn) * zoom + px, y: groesse.height / 2 + (x * sn + y * cs) * zoom + py)
+    }
+    func welt(_ p: CGPoint) -> (Double, Double) {
+        let (x, y) = ((p.x - groesse.width / 2 - px) / zoom, (p.y - groesse.height / 2 - py) / zoom)
+        let (cs, sn) = (cos(drehung), sin(drehung))
+        return (x * cs + y * sn, -x * sn + y * cs)
+    }
+
+    func radius(_ k: Knoten) -> Double { 3 + Double(k.grad).squareRoot() * 1.7 }
+
+    /// Scheinbare Größe 0...1 beim Auftauchen (Feder mit leichtem Überschwung).
+    func erscheinen() -> Double { Bewegung.still ? 1 : min(Bewegung.wert(Bewegung.aufF, CACurrentMediaTime() - fallStart), 1.15) }
+
+    // MARK: Zeitgeber
+
+    func wecke() {
+        guard zeitgeber == nil, !Bewegung.still else { return }
+        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.takt() } }
+        RunLoop.main.add(t, forMode: .common)
+        zeitgeber = t
+    }
+
+    private func takt() {
+        var bewegt = false
+        if alpha > 0.004 || alphaZiel > 0 {
+            for _ in 0..<3 { schritt() }
+            bewegt = true
+        }
+        if CACurrentMediaTime() - fallStart < 0.9 { bewegt = true }
+        if kameraFern() { bewegt = true }
+        for i in knoten.indices where abs(knoten[i].licht - knoten[i].ziel) > 0.004 {
+            knoten[i].licht += (knoten[i].ziel - knoten[i].licht) * 0.28; bewegt = true
+        }
+        for i in knoten.indices where knoten[i].licht != knoten[i].ziel && abs(knoten[i].licht - knoten[i].ziel) <= 0.004 { knoten[i].licht = knoten[i].ziel }
+        tick += 1; ticks += 1
+        if !bewegt { zeitgeber?.invalidate(); zeitgeber = nil }
+    }
+
+    // MARK: Eingaben
+
+    func treffer(_ p: CGPoint) -> Int? {
+        var best: (Int, Double)?
+        for (i, k) in knoten.enumerated() {
+            let s = bildschirm(k.x, k.y), d = hypot(s.x - p.x, s.y - p.y), r = radius(k) * zoom.squareRoot() + 4
+            if d <= r, d < (best?.1 ?? .infinity) { best = (i, d) }
+        }
+        return best?.0
+    }
+
+    func setzeHover(_ i: Int?) {
+        guard i != hover else { return }
+        hover = i
+        let nah: Set<Int> = i.map { Set(nachbarn[$0] + [$0]) } ?? []
+        for j in knoten.indices { knoten[j].ziel = i == nil || nah.contains(j) ? 1 : 0.18 }
+        if Bewegung.still { for j in knoten.indices { knoten[j].licht = knoten[j].ziel }; tick += 1 } else { wecke() }
+    }
+
+    func ziehenStart(_ i: Int) { gezogen = i; knoten[i].fix = true; alphaZiel = 0.3; wecke() }
+    func ziehen(_ p: CGPoint) {
+        guard let i = gezogen else { return }
+        let w = welt(p); knoten[i].x = w.0; knoten[i].y = w.1
+        if Bewegung.still { tick += 1 }
+    }
+    func ziehenEnde() { if let i = gezogen { knoten[i].fix = false }; gezogen = nil; alphaZiel = 0; if Bewegung.still { for _ in 0..<200 { schritt() }; tick += 1 } else { wecke() } }
+
+    func schiebe(_ dx: Double, _ dy: Double) { kameraFrei = true; px += dx; py += dy; tick += 1 }
+    func zoome(_ faktor: Double, um p: CGPoint) {
+        kameraFrei = true
+        let z = min(max(zoom * faktor, 0.1), 8), f = z / zoom
+        let cx = p.x - groesse.width / 2, cy = p.y - groesse.height / 2
+        px = cx - (cx - px) * f; py = cy - (cy - py) * f; zoom = z; tick += 1
+    }
+    func klick(_ i: Int) { onClick(knoten[i].id) }
+}
+
+struct GraphAnsicht: View {
+    @ObservedObject var m: Heft
+    @ObservedObject var g: GraphModell
+    @ObservedObject var ui = UI.s
+
+    var body: some View {
+        // 30 Bilder/s nur solange der Graph offen ist: Drehen, Funkeln, Lichtpulse. Reduzierte Bewegung = stehendes Bild.
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: Bewegung.still)) { tl in
+            Canvas { c, size in
+                _ = g.tick
+                let t = tl.date.timeIntervalSinceReferenceDate
+                if g.groesse != size { DispatchQueue.main.async { g.groesse = size } }
+                g.fortschreiten(t)
+                zeichne(&c, size, t)
+            }
+        }
+        .overlay(GraphEingaben(g: g))
+        .overlay { if g.laedt { Skelett(zeilen: 5).frame(width: 260, height: 90).transition(.opacity) } else if g.knoten.isEmpty { Text("Noch keine Seiten").font(.system(size: 13)).foregroundColor(Farbe.t(0.4)) } }
+        .background(Color(nsColor: Farbe.grund))
+        .task { await g.lade(wurzel: Tresor.wurzel) }
+    }
+
+    private func zeichne(_ c: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        let dunkel = !ui.hell
+        let glut = c.resolve(Image(nsImage: dunkel ? Galaxie.glutHell : Galaxie.glutDunkel))
+        let blau = dunkel ? c.resolve(Image(nsImage: Galaxie.glutBlau)) : glut
+        let warm = dunkel ? c.resolve(Image(nsImage: Galaxie.glutWarm)) : glut
+        let violett = dunkel ? c.resolve(Image(nsImage: Galaxie.glutViolett)) : glut
+        func wolke(_ bild: GraphicsContext.ResolvedImage, _ p: CGPoint, _ r: Double, _ a: Double) {
+            guard a > 0.002, r > 0.5 else { return }
+            var k = c; k.opacity = min(a, 1); k.draw(bild, in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+        }
+        if dunkel { c.blendMode = .plusLighter }
+        func leuchte(_ p: CGPoint, _ r: Double, _ a: Double) {
+            guard a > 0.003, r > 0.5 else { return }
+            var k = c; k.opacity = min(a, 1); k.draw(glut, in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+        }
+
+        // Sternenhimmel: Parallaxe beim Schieben, dreht ein Drittel so schnell, funkelt
+        let mitte = CGPoint(x: size.width / 2, y: size.height / 2)
+        let (ds, dc) = (sin(g.drehung * 0.35), cos(g.drehung * 0.35))
+        let span = max(size.width, size.height) * 1.5
+        for st in Galaxie.himmel {
+            var x = (st.x * span + g.px * 0.06 * st.tiefe).truncatingRemainder(dividingBy: span), y = (st.y * span + g.py * 0.06 * st.tiefe).truncatingRemainder(dividingBy: span)
+            if x < 0 { x += span }; if y < 0 { y += span }
+            x -= span / 2; y -= span / 2
+            let p = CGPoint(x: mitte.x + x * dc - y * ds, y: mitte.y + x * ds + y * dc)
+            guard p.x > -4, p.y > -4, p.x < size.width + 4, p.y < size.height + 4 else { continue }
+            let a = st.a * (0.55 + 0.45 * sin(t * st.f + st.phase))
+            c.fill(Path(ellipseIn: CGRect(x: p.x - st.r, y: p.y - st.r, width: 2 * st.r, height: 2 * st.r)), with: .color(Farbe.t(a)))
+            if st.r > 1.0 { leuchte(p, st.r * 4, a * 0.25) }
+            if st.r > 1.35 {   // helle Sterne: feines Kreuz
+                var k = Path(); k.move(to: CGPoint(x: p.x - st.r * 5, y: p.y)); k.addLine(to: CGPoint(x: p.x + st.r * 5, y: p.y))
+                k.move(to: CGPoint(x: p.x, y: p.y - st.r * 5)); k.addLine(to: CGPoint(x: p.x, y: p.y + st.r * 5))
+                c.stroke(k, with: .color(Farbe.t(a * 0.35)), lineWidth: 0.5)
+            }
+        }
+        guard !g.knoten.isEmpty else { return }
+
+        let auf = g.erscheinen(), zoom = g.zoom, sz = zoom.squareRoot()
+        let schirm = g.knoten.map { g.bildschirm($0.x, $0.y) }
+        let z0 = g.bildschirm(0, 0)
+        func punkt(_ i: Int) -> CGPoint { CGPoint(x: z0.x + (schirm[i].x - z0.x) * min(auf, 1.1), y: z0.y + (schirm[i].y - z0.y) * min(auf, 1.1)) }
+        let sichtbar = min(max(auf, 0), 1)
+
+        // Kern der Galaxie und ein Nebel je Ordner
+        let n = Double(g.knoten.count)
+        let mx = g.knoten.reduce(0) { $0 + $1.x } / n, my = g.knoten.reduce(0) { $0 + $1.y } / n
+        let ausdehnung = g.knoten.reduce(0) { $0 + hypot($1.x - mx, $1.y - my) } / n
+        let kernP = g.bildschirm(mx, my)
+        wolke(blau, kernP, ausdehnung * 2.4 * zoom * sichtbar, 0.10 * sichtbar)
+        wolke(warm, kernP, ausdehnung * 0.9 * zoom * sichtbar, 0.22 * sichtbar)
+        leuchte(kernP, ausdehnung * 0.3 * zoom * sichtbar, 0.25 * sichtbar)
+
+        // Spiralarme unabhängig von den Seiten: Staubband plus Nebelwolken entlang derselben Kurve wie das Layout
+        if g.armZahl > 0 {
+            var band = Path(), hell = Path()
+            let teile = max(260, 1800 / g.armZahl)
+            let R = max(g.armRadius, ausdehnung * 1.75)   // Abstoßung schiebt Seiten über den Zielradius hinaus
+            for a in 0..<g.armZahl {
+                let basis = 2 * Double.pi * Double(a) / Double(g.armZahl)
+                for j in 0..<teile {
+                    let n = a &* 10007 &+ j
+                    let u = Galaxie.hash(n), tt = 0.05 + 1.05 * u
+                    let r = R * (0.14 + 0.86 * tt), w = basis + 2.4 * tt
+                    let quer = R * 0.22 * (0.3 + tt) * (Galaxie.hash(n &+ 77) + Galaxie.hash(n &+ 91) - 1)
+                    let q = g.bildschirm(cos(w) * r - sin(w) * quer, sin(w) * r + cos(w) * quer)
+                    let sw = Galaxie.hash(n &+ 5)
+                    if j % 9 == 0 {
+                        wolke(sw < 0.55 ? blau : violett, q, R * (0.10 + 0.12 * sw) * zoom * sichtbar, (0.11 - 0.06 * tt) * sichtbar)
+                    }
+                    let rr = (0.3 + 0.7 * Galaxie.hash(n &+ 13) * Galaxie.hash(n &+ 14)) * sichtbar
+                    let el = CGRect(x: q.x - rr, y: q.y - rr, width: 2 * rr, height: 2 * rr)
+                    if sw > 0.93 { hell.addEllipse(in: el.insetBy(dx: -0.3, dy: -0.3)) } else { band.addEllipse(in: el) }
+                }
+            }
+            c.fill(band, with: .color(Farbe.t(0.38 * sichtbar)))
+            c.fill(hell, with: .color(Farbe.t(0.8 * sichtbar)))
+        }
+
+        // Nebel und Sternenstaub entlang der Arme: jeder Stern trägt eine Wolke und einen Schwarm winziger Sterne
+        var staub = Path()
+        for (i, k) in g.knoten.enumerated() {
+            let p = punkt(i)
+            guard p.x > -200, p.y > -200, p.x < size.width + 200, p.y < size.height + 200 else { continue }
+            let h = Galaxie.hash(i &* 7 &+ 3)
+            let atem = 1 + 0.12 * sin(t * 0.35 + Double(i) * 0.7)
+            wolke(h < 0.5 ? blau : violett, p, (38 + 30 * h) * zoom * atem * sichtbar, 0.05 * sichtbar)
+            for s in 0..<6 {
+                let a = Galaxie.hash(i &* 13 &+ s) * 6.283, d = (8 + 34 * Galaxie.hash(i &* 17 &+ s &+ 5)) * zoom * sichtbar
+                let q = CGPoint(x: p.x + cos(a + g.drehung) * d, y: p.y + sin(a + g.drehung) * d)
+                let r = 0.35 + 0.5 * Galaxie.hash(i &* 19 &+ s)
+                staub.addEllipse(in: CGRect(x: q.x - r, y: q.y - r, width: 2 * r, height: 2 * r))
+            }
+        }
+        c.fill(staub, with: .color(Farbe.t(0.45 * sichtbar)))
+        var gruppen: [String: [Int]] = [:]
+        for (i, k) in g.knoten.enumerated() { gruppen[k.ordner, default: []].append(i) }
+        for (_, ids) in gruppen where ids.count >= 3 {
+            let gx = ids.reduce(0.0) { $0 + g.knoten[$1].x } / Double(ids.count), gy = ids.reduce(0.0) { $0 + g.knoten[$1].y } / Double(ids.count)
+            let rr = ids.reduce(0.0) { $0 + hypot(g.knoten[$1].x - gx, g.knoten[$1].y - gy) } / Double(ids.count)
+            let atem = 1 + 0.06 * sin(t * 0.4 + gx * 0.01)
+            wolke(violett, g.bildschirm(gx, gy), (rr * 1.6 + 40) * zoom * atem * sichtbar, 0.08 * sichtbar)
+        }
+
+        // Verbindungen als feine Lichtfäden; beim Hover wandern Lichtpulse zu den Nachbarn
+        let gedimmt = g.knoten.contains { $0.licht < 0.999 }
+        var faeden = Path(), hell = Path()
+        for (a, b) in g.kanten {
+            let heiss = g.hover == a || g.hover == b
+            if heiss { hell.move(to: punkt(a)); hell.addLine(to: punkt(b)) } else { faeden.move(to: punkt(a)); faeden.addLine(to: punkt(b)) }
+        }
+        c.stroke(faeden, with: .color(Farbe.t((gedimmt ? 0.04 : 0.13) * sichtbar)), lineWidth: 0.8)
+        if let h = g.hover {
+            c.stroke(hell, with: .color(Farbe.t(0.45)), lineWidth: 1.1)
+            for (a, b) in g.kanten where a == h || b == h {
+                let (von, nach) = (punkt(h), punkt(a == h ? b : a))
+                for versatz in [0.0, 0.5] {
+                    let ph = (t / 1.3 + versatz + Double(a &* 31 &+ b) * 0.017).truncatingRemainder(dividingBy: 1)
+                    let p = CGPoint(x: von.x + (nach.x - von.x) * ph, y: von.y + (nach.y - von.y) * ph)
+                    leuchte(p, 9, 0.9 * sin(.pi * ph))
+                }
+            }
+        }
+
+        // Sterne: Hof (nach Verbindungen größer), scharfer Kern, leichtes Funkeln
+        for (i, k) in g.knoten.enumerated() {
+            let p = punkt(i)
+            guard p.x > -60, p.y > -60, p.x < size.width + 60, p.y < size.height + 60 else { continue }
+            let r = g.radius(k) * sz * sichtbar * (g.hover == i ? 1.35 : 1)
+            let funkeln = 0.88 + 0.12 * sin(t * (1.3 + Double(i % 7) * 0.21) + Double(i))
+            let a = k.grau * (0.15 + 0.85 * k.licht) * funkeln
+            let hof = r * (3.2 + Double(k.grad).squareRoot() * 0.9)
+            leuchte(p, hof, a * (dunkel ? 0.55 : 0.25))
+            if g.hover == i { leuchte(p, hof * 2.2, 0.35) }
+            let kern = r * 0.62
+            c.fill(Path(ellipseIn: CGRect(x: p.x - kern, y: p.y - kern, width: 2 * kern, height: 2 * kern)), with: .color(Farbe.t(min(a * 1.1, 1))))
+        }
+
+        // Namen: beim Hover die Nachbarschaft, sonst blenden sie mit dem Zoom ein (große Sterne früher)
+        c.blendMode = .normal
+        for (i, k) in g.knoten.enumerated() {
+            let nah = g.hover != nil && k.ziel == 1
+            let z = min(max((zoom / g.passZoom * (1 + Double(k.grad).squareRoot() * 0.25) - 1.6) / 0.6, 0), 1)
+            let a = (nah ? 1 : (g.hover == nil ? z : 0)) * k.licht * sichtbar
+            guard a > 0.02 else { continue }
+            let p = punkt(i), r = g.radius(k) * sz
+            c.draw(Text(k.titel).font(.system(size: 11.5, weight: g.hover == i ? .semibold : .regular)).foregroundColor(Farbe.t(0.85 * a)), at: CGPoint(x: p.x, y: p.y + r + 4), anchor: .top)
+        }
+    }
+}
+
+/// Bausteine der Galaxie: weicher Lichthof als Bild (einmal erzeugt) und ein fester Sternenhimmel.
+enum Galaxie {
+    struct Stern { let x, y, r, a, f, phase, tiefe: Double }
+    static func glut(_ farbe: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 128, height: 128), flipped: false) { r in
+            NSGradient(colorsAndLocations: (farbe.withAlphaComponent(1), 0), (farbe.withAlphaComponent(0.5), 0.1), (farbe.withAlphaComponent(0.16), 0.32), (farbe.withAlphaComponent(0.04), 0.62), (farbe.withAlphaComponent(0), 1))!
+                .draw(in: NSBezierPath(ovalIn: r), relativeCenterPosition: .zero)
+            return true
+        }
+    }
+    static let glutHell = glut(.white), glutDunkel = glut(.black)
+    // Leichte Tönung nur im Dunkeln: Arme kühl, Kern warm, Nebel violett
+    static let glutBlau = glut(NSColor(red: 0.62, green: 0.75, blue: 1, alpha: 1))
+    static let glutWarm = glut(NSColor(red: 1, green: 0.88, blue: 0.72, alpha: 1))
+    static let glutViolett = glut(NSColor(red: 0.78, green: 0.62, blue: 1, alpha: 1))
+    /// Fester Zufall 0..<1 je Zahl (gleiches Bild bei jedem Start).
+    static func hash(_ n: Int) -> Double { var z = UInt64(bitPattern: Int64(n)) &+ 0x9E3779B97F4A7C15; z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB; return Double((z ^ (z >> 31)) >> 11) / Double(1 << 53) }
+    static let himmel: [Stern] = {
+        var z: UInt64 = 0x9E3779B97F4A7C15
+        func zufall() -> Double { z = z &* 6364136223846793005 &+ 1442695040888963407; return Double(z >> 11) / Double(1 << 53) }
+        return (0..<900).map { _ in
+            let tiefe = zufall()
+            return Stern(x: zufall(), y: zufall(), r: 0.35 + pow(zufall(), 4) * 1.2, a: 0.08 + 0.4 * zufall() * zufall(), f: 0.4 + zufall() * 1.6, phase: zufall() * 6.28, tiefe: 0.3 + tiefe)
+        }
+    }()
+}
+
+/// Unsichtbare Fläche über dem Canvas: Maus, Ziehen, Scrollen, Pinch (SwiftUI-Gesten haben kein Scroll-Zoom).
+struct GraphEingaben: NSViewRepresentable {
+    let g: GraphModell
+    func makeNSView(context: Context) -> Fl { let v = Fl(); v.g = g; return v }
+    func updateNSView(_ v: Fl, context: Context) { v.g = g }
+
+    final class Fl: NSView {
+        var g: GraphModell!
+        private var start = CGPoint.zero, zuletzt = CGPoint.zero, knoten: Int?, bewegt = false
+        override var isFlipped: Bool { true }
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+        }
+        private func ort(_ e: NSEvent) -> CGPoint { convert(e.locationInWindow, from: nil) }
+        override func mouseMoved(with e: NSEvent) { g.setzeHover(g.treffer(ort(e))) }
+        override func mouseExited(with e: NSEvent) { g.setzeHover(nil) }
+        override func mouseDown(with e: NSEvent) {
+            start = ort(e); zuletzt = start; bewegt = false
+            knoten = g.treffer(start)
+            if let k = knoten { g.setzeHover(k); g.ziehenStart(k) }
+        }
+        override func mouseDragged(with e: NSEvent) {
+            let p = ort(e)
+            if hypot(p.x - start.x, p.y - start.y) > 3 { bewegt = true }
+            if knoten != nil { if bewegt { g.ziehen(p) } } else { g.schiebe(p.x - zuletzt.x, p.y - zuletzt.y) }
+            zuletzt = p
+        }
+        override func mouseUp(with e: NSEvent) {
+            if let k = knoten { g.ziehenEnde(); if !bewegt { g.klick(k) } }
+            knoten = nil
+        }
+        override func scrollWheel(with e: NSEvent) { g.zoome(exp(e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 0.01 : 0.05)), um: ort(e)) }
+        override func magnify(with e: NSEvent) { g.zoome(1 + e.magnification, um: ort(e)) }
+    }
+}

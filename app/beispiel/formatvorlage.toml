@@ -1,0 +1,50 @@
+# Werte aus einer Word-Formatvorlage (.docx) (styles.xml, document.xml sectPr, header1, footer2).
+# Mit "angenommen" markierte Werte stehen nicht in der Vorlage.
+
+[seite]
+rand_oben = "2cm"        # sectPr top 1134 twips
+rand_rechts = "4.5cm"    # right 2552
+rand_unten = "2.5cm"     # bottom 1418
+rand_links = "2.5cm"     # left 1418
+kopf_abstand = "1.25cm"  # header 709
+fuss_abstand = "1.25cm"  # footer 709
+
+[text]
+schrift = "Calibri"      # Theme minorFont
+groesse = "12pt"         # docDefaults sz 24
+sprache = "de"
+region = "AT"            # Standard-Stil lang de-AT
+silbentrennung = true    # angenommen (Word-Datei hat keine Trennung)
+blocksatz = true         # jc both
+zeilenabstand = 1.5      # spacing line 360 auto
+zeilenhoehe_schrift = 1.2207   # Calibri hhea (1536+512+452)/2048
+oberkante_schrift = 0.632      # Calibri sCapHeight 1294/2048, an PDF-Zeilenabstand (21,97 pt) nachgemessen
+absatzabstand = "leerzeile"    # Vorlage trennt Absaetze mit leerer Zeile
+erstzeileneinzug = "0pt"       # kein Einzug in der Vorlage
+
+[titel]                  # erste Zeile der Vorlage: fett, 14pt, zentriert
+groesse = "14pt"
+fett = true
+zentriert = true
+
+[ueberschrift]           # angenommen: die Vorlage hat keine Ueberschrift-Stile
+groessen = ["12pt", "12pt"]   # Ebene 2 und 3 (Ebene 1 = Titel)
+kursiv_ab = 3
+
+[liste]
+einzug = "1.27cm"        # Listenabsatz ind left 720
+haengend = "0.63cm"      # angenommen
+
+[kopf]
+text = "Max Mustermann"
+tab_rechts = "16cm"      # Kopfzeile-Stil: Rechtstab bei 9072 twips, zwei Tabs
+
+[fuss]
+seitenzahl = "rechts"
+
+[code]
+schrift = "Menlo"        # angenommen
+groesse = "10pt"
+
+[tabelle]
+zeilenabstand = 1.0      # angenommen

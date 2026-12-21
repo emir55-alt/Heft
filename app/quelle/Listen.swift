@@ -1,0 +1,92 @@
+// Editierverhalten wie in Notion: Return/Tab/Backspace in Listen, Zitaten und Code. Alles normale Textänderungen (Undo).
+import AppKit
+
+extension Textansicht {
+    private static let listeRe = try! NSRegularExpression(pattern: "^(\\s*)([-*+]|\\d+[.)]) (\\[[ xX]\\] )?")
+    private static let zitatRe = try! NSRegularExpression(pattern: "^> ?")
+
+    private struct Zeilenlage { var anfang: Int; var text: String; var col: Int }
+
+    /// Zeile am Cursor, nur bei leerer Auswahl.
+    private func lage() -> Zeilenlage? {
+        let a = selectedRange(), s = string as NSString
+        guard a.length == 0, a.location <= s.length else { return nil }
+        var z = s.lineRange(for: NSRange(location: a.location, length: 0))
+        while z.length > 0, [10, 13].contains(s.character(at: NSMaxRange(z) - 1)) { z.length -= 1 }
+        return Zeilenlage(anfang: z.location, text: s.substring(with: z), col: a.location - z.location)
+    }
+
+    private func imCode(_ ort: Int) -> Bool {
+        let len = (string as NSString).length
+        return gestaltung.codebloecke.contains { $0.location <= ort && (ort < NSMaxRange($0) || (NSMaxRange($0) == len && ort == len && !string.hasSuffix("\n"))) }
+    }
+
+    private struct Liste { var einzug: Int; var marker: String; var aufgabe: Bool; var laenge: Int; var rest: String }
+    private func liste(_ t: String) -> Liste? {
+        let ns = t as NSString
+        guard let m = Self.listeRe.firstMatch(in: t, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        return Liste(einzug: m.range(at: 1).length, marker: ns.substring(with: m.range(at: 2)), aufgabe: m.range(at: 3).length > 0, laenge: m.range.length, rest: ns.substring(from: m.range.length))
+    }
+    private func schritt(_ l: Liste) -> Int { l.marker.first!.isNumber ? 3 : 2 }
+
+    /// Ersetzt `r` durch `t` (eine Änderung, ein Undo) und setzt den Cursor.
+    private func tausche(_ r: NSRange, _ t: String, cursor: Int) {
+        guard shouldChangeText(in: r, replacementString: t) else { return }
+        replaceCharacters(in: r, with: t); didChangeText()
+        setSelectedRange(NSRange(location: cursor, length: 0))
+    }
+
+    private func rueckeAus(_ z: Zeilenlage, _ l: Liste) {
+        let n = min(schritt(l), l.einzug)
+        tausche(NSRange(location: z.anfang, length: n), "", cursor: max(z.anfang, selectedRange().location - n))
+    }
+
+    override func insertNewline(_ sender: Any?) {
+        guard let z = lage() else { super.insertNewline(sender); return }
+        let c = selectedRange().location
+        if imCode(c) {
+            let ein = String(z.text.prefix { $0 == " " || $0 == "\t" })
+            tausche(NSRange(location: c, length: 0), "\n" + ein, cursor: c + 1 + ein.count); return
+        }
+        if let l = liste(z.text), z.col >= l.laenge {
+            if l.rest.isEmpty {
+                if l.einzug > 0 { rueckeAus(z, l) } else { tausche(NSRange(location: z.anfang, length: (z.text as NSString).length), "", cursor: z.anfang) }
+                return
+            }
+            var m = l.marker
+            if let n = Int(m.dropLast()) { m = "\(n + 1)\(m.last!)" }
+            let neu = "\n" + String(repeating: " ", count: l.einzug) + m + " " + (l.aufgabe ? "[ ] " : "")
+            tausche(NSRange(location: c, length: 0), neu, cursor: c + (neu as NSString).length); return
+        }
+        if let m = Self.zitatRe.firstMatch(in: z.text, range: NSRange(location: 0, length: (z.text as NSString).length)), z.col >= m.range.length {
+            if (z.text as NSString).length == m.range.length { tausche(NSRange(location: z.anfang, length: m.range.length), "", cursor: z.anfang); return }
+            tausche(NSRange(location: c, length: 0), "\n> ", cursor: c + 3); return
+        }
+        super.insertNewline(sender)
+    }
+
+    override func insertTab(_ sender: Any?) {
+        guard let z = lage() else { super.insertTab(sender); return }
+        if imCode(selectedRange().location) { tausche(selectedRange(), "    ", cursor: selectedRange().location + 4); return }
+        guard let l = liste(z.text) else { super.insertTab(sender); return }
+        let n = schritt(l)
+        tausche(NSRange(location: z.anfang, length: 0), String(repeating: " ", count: n), cursor: selectedRange().location + n)
+    }
+
+    override func insertBacktab(_ sender: Any?) {
+        guard let z = lage() else { super.insertBacktab(sender); return }
+        if imCode(selectedRange().location) {
+            let n = min(4, z.text.prefix { $0 == " " }.count)
+            if n > 0 { tausche(NSRange(location: z.anfang, length: n), "", cursor: max(z.anfang, selectedRange().location - n)) }
+            return
+        }
+        if let l = liste(z.text), l.einzug > 0 { rueckeAus(z, l) } else { super.insertBacktab(sender) }
+    }
+
+    /// Backspace direkt hinter dem Marker: erst ausrücken, auf Ebene 0 den Marker entfernen (Text bleibt). false = normal löschen.
+    func listeRueckwaerts() -> Bool {
+        guard let z = lage(), !imCode(selectedRange().location), let l = liste(z.text), z.col == l.laenge else { return false }
+        if l.einzug > 0 { rueckeAus(z, l) } else { tausche(NSRange(location: z.anfang, length: l.laenge), "", cursor: z.anfang) }
+        return true
+    }
+}

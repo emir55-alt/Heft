@@ -1,0 +1,105 @@
+// HEFT_DEMO=1 HEFT_ROOT=<Wegwerf-Tresor>: spielt die Bewegungen nacheinander ab, ohne Maus und Tastatur, ohne die App zu aktivieren.
+// HEFT_TEST=demo läuft dasselbe unsichtbar (Fenster außerhalb des Bildschirms). Nach dem Ende bleibt die App ruhig stehen (CPU-Messung).
+import AppKit
+import SwiftUI
+
+let demoModus = ProcessInfo.processInfo.environment["HEFT_DEMO"] == "1" || ProcessInfo.processInfo.environment["HEFT_TEST"] == "demo"
+
+enum Demo {
+    static func versuche(_ a: App) async -> Bool {
+        guard demoModus else { return false }
+        guard ProcessInfo.processInfo.environment["HEFT_ROOT"] != nil else { print("DEMO abgebrochen: HEFT_ROOT fehlt (nie im echten Tresor)"); exit(2) }
+        let t = Testlauf(a), start = CACurrentMediaTime()
+        func log(_ n: String) { print(String(format: "DEMO %@ %.2f", n, CACurrentMediaTime() - start)); fflush(stdout) }
+        // HEFT_FENSTER="x,y,b,h" (Bildschirmpunkte, oben links): Fenster selbst auf einen Testbildschirm setzen, auch wenn es auf einem anderen Space aufging.
+        if let f = ProcessInfo.processInfo.environment["HEFT_FENSTER"]?.split(separator: ",").compactMap({ Double($0) }), f.count == 4, let haupt = NSScreen.screens.first {
+            a.fenster.setFrame(NSRect(x: f[0], y: haupt.frame.height - f[1] - f[3], width: f[2], height: f[3]), display: true)
+        }
+        await t.warte(Double(ProcessInfo.processInfo.environment["HEFT_DEMO_WARTE"] ?? "") ?? 1.2)
+        let m = a.heft
+        if ProcessInfo.processInfo.environment["HEFT_DEMO_GRAPH"] == "1" {   // nur die Galaxie: auftauchen, drehen, Hover auf den größten Stern, hineinzoomen
+            let g = m.graph
+            log("graph"); withAnimation(Bewegung.gleit) { m.modus = .graph }; await t.warte(6)
+            if ProcessInfo.processInfo.environment["HEFT_OUT"] != nil { t.bild("galaxie.png") }
+            if let i = g.knoten.indices.max(by: { g.knoten[$0].grad < g.knoten[$1].grad }) {
+                log("hover"); g.setzeHover(i); await t.warte(4); g.setzeHover(nil); await t.warte(2)
+            }
+            log("zoom")
+            for _ in 0..<40 { g.zoome(1.025, um: CGPoint(x: g.groesse.width / 2, y: g.groesse.height / 2)); await t.warte(0.03) }
+            await t.warte(2)
+            if ProcessInfo.processInfo.environment["HEFT_OUT"] != nil { t.bild("galaxie-zoom.png") }
+            await t.warte(3); log("fertig"); return true
+        }
+        if ProcessInfo.processInfo.environment["HEFT_DEMO_PFLEGE"] == "1" {   // ⌘F-Leiste, ⌘B, Umbenennen mit Verweisen im sichtbaren Fenster, Pausen für Aufnahmen
+            let w = Tresor.wurzel, fm = FileManager.default
+            try? fm.createDirectory(at: w.appendingPathComponent("Fach"), withIntermediateDirectories: true)
+            try? "# Alt\n\nDie Zellatmung liefert Energie. Atmung braucht Sauerstoff.\n".write(to: w.appendingPathComponent("Fach/Alt.md"), atomically: true, encoding: .utf8)
+            try? "Siehe [[Alt]] und [[Fach/Alt|hier]].\n\nEin wort zum Fettmachen.\n".write(to: w.appendingPathComponent("Fach/Quelle.md"), atomically: true, encoding: .utf8)
+            m.neuLesen(); await t.warte(0.5)
+            if let k = t.suche(m.baum, "Alt") { m.waehle(k) }
+            await t.warte(1.5)
+            guard let tv = t.findeText(a.fenster.contentView!) else { exit(2) }
+            log("suchleiste")
+            let knopf = NSMenuItem(); knopf.tag = Int(NSFindPanelAction.showFindPanel.rawValue)
+            tv.performFindPanelAction(knopf)
+            NSPasteboard(name: .find).clearContents(); NSPasteboard(name: .find).setString("atmung", forType: .string)
+            await t.warte(0.5)
+            let weiter = NSMenuItem(); weiter.tag = Int(NSFindPanelAction.next.rawValue); tv.performFindPanelAction(weiter)
+            await t.warte(4)
+            log("fett")
+            let zu = NSMenuItem(); zu.tag = NSTextFinder.Action.hideFindInterface.rawValue; tv.performFindPanelAction(zu)
+            if let k = t.suche(m.baum, "Quelle") { m.waehle(k) }
+            await t.warte(1.5)
+            let r = (tv.string as NSString).range(of: "wort"); tv.setSelectedRange(r)
+            NSApp.sendAction(#selector(Textansicht.fett(_:)), to: tv, from: nil)
+            await t.warte(4)
+            log("umbenennen")
+            if let k = t.suche(m.baum, "Alt") { m.waehle(k) }
+            await t.warte(1.2)
+            _ = m.umbenennen("Neu")
+            await t.warte(1.0)
+            if let k = t.suche(m.baum, "Quelle") { m.waehle(k) }
+            await t.warte(4)
+            log("fertig"); return true
+        }
+        guard let seite = t.suche(m.baum, "Beispielseite"), let tv = t.findeText(a.fenster.contentView!) else { print("DEMO abgebrochen: keine Beispielseite"); exit(2) }
+        m.waehle(seite); await t.warte(0.8)
+        let ordner = m.baum.first { $0.ordner }!
+
+        log("ordner-zu"); withAnimation(Bewegung.zu) { m.waehle(ordner) }; await t.warte(1.2)
+        log("ordner-auf"); withAnimation(Bewegung.auf) { m.waehle(ordner) }; await t.warte(1.4)
+        log("seitenwechsel"); withAnimation(Bewegung.gleit) { m.waehle(seite) }; await t.warte(1.2)
+        log("suche-auf"); Suche.zeige(a); await t.warte(0.5)
+        Suche.setze("Bei"); await t.warte(1.2)
+        log("suche-zu"); Suche.schliesse(); await t.warte(0.9)
+
+        let um = tv.undoManager!
+        while um.groupingLevel > 0 { um.endUndoGrouping() }; um.groupsByEvent = false; um.beginUndoGrouping()
+        func gruppe() { um.endUndoGrouping(); um.beginUndoGrouping() }
+        a.fenster.makeFirstResponder(tv)
+        let absatz = (tv.string as NSString).range(of: "sichtbar wird.")   // im sichtbaren Text tippen, wie ein Mensch
+        let ende = NSRange(location: absatz.length > 0 ? NSMaxRange(absatz) : (tv.string as NSString).length, length: 0)
+        tv.setSelectedRange(ende); tv.insertText("\n\n", replacementRange: ende); gruppe()
+        log("slash"); tv.insertText("/Ta", replacementRange: tv.selectedRange()); await t.warte(1.4)
+        _ = Slash.taste(36); gruppe(); await t.warte(1.2)   // Return: setzt die Tabelle ein
+        log("tabelle-zeile")
+        if let tab = tv.tabellenAnsichten.min(by: { $0.frame.minY < $1.frame.minY }) { tab.zeigeKnoepfe(true); await t.warte(0.5); tab.zeileEinfuegen(tab.tab.zeilen.count) }
+        gruppe(); await t.warte(1.2)
+
+        if let cv = a.fenster.contentView, let rep = cv.bitmapImageRepForCachingDisplay(in: cv.bounds) { cv.cacheDisplay(in: cv.bounds, to: rep); print(String(format: "DEMO diagnose: Roh-Schnappschuss %.0f %% transparent (Glas fehlt)", Wipe.transparenz(rep) * 100)) }
+        log("hell"); UI.s.setze(hell: true, fenster: a.fenster, animiert: true); await t.warte(1.6)
+        log("dunkel"); UI.s.setze(hell: false, fenster: a.fenster, animiert: true); await t.warte(1.6)
+        log("pdf"); m.pdfSichern(); _ = await t.bis(20) { m.pdf == .fertig }; await t.warte(1.8)
+        log("seiten-modus"); withAnimation(Bewegung.gleit) { m.modus = .seiten }; _ = await t.bis(15) { !m.vorschau.bilder.isEmpty }; await t.warte(1.5)
+        log("graph-modus"); withAnimation(Bewegung.gleit) { m.modus = .graph }; await t.warte(2.5)
+        log("zurueck"); withAnimation(Bewegung.gleit) { m.modus = .schreiben }; await t.warte(1.0)
+        if let d = ProcessInfo.processInfo.environment["HEFT_DOCX"] {
+            log("word"); await m.wordVorlage(URL(fileURLWithPath: d)); await t.warte(1.5)
+            if let neu = m.seite { try? "# Textinterpretation\n\nBei dem vorliegenden Text handelt es sich um eine Kurzgeschichte. Der Text ist im Blocksatz mit eineinhalbfachem Zeilenabstand gesetzt, so wie in der Word-Vorlage, mit Rand rechts 4,5 cm.\n\nZweiter Absatz nach einer Leerzeile, wie in der Vorlage.".write(to: neu, atomically: true, encoding: .utf8); m.oeffne(neu) }
+            await t.warte(1.5)
+            log("word-seiten"); withAnimation(Bewegung.gleit) { m.modus = .seiten }; _ = await t.bis(15) { !m.vorschau.bilder.isEmpty }; await t.warte(3)
+        }
+        log("fertig")
+        return true
+    }
+}

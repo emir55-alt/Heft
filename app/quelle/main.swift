@@ -1,0 +1,84 @@
+// Heft: Notion-artiger Editor über lokale Markdown-Dateien.
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+
+let testbetrieb = ProcessInfo.processInfo.environment["HEFT_TEST"] != nil
+
+/// Im Testbetrieb darf das Fenster nie auf den Bildschirm zurückgeschoben werden.
+final class Hauptfenster: NSWindow {
+    override func constrainFrameRect(_ r: NSRect, to s: NSScreen?) -> NSRect { testbetrieb ? r : super.constrainFrameRect(r, to: s) }
+}
+
+final class App: NSObject, NSApplicationDelegate {
+    let heft = Heft()
+    var fenster: Hauptfenster!
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        baueMenue()
+        Suche.beobachte(heft)
+        let f = Hauptfenster(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        f.titlebarAppearsTransparent = true; f.titleVisibility = .hidden
+        f.isMovableByWindowBackground = true
+        f.appearance = UI.s.erscheinung; NSApp.appearance = UI.s.erscheinung
+        f.backgroundColor = Farbe.grund
+        f.contentView = NSHostingView(rootView: Wurzel(m: heft))
+        f.isReleasedWhenClosed = false
+        fenster = f
+        if testbetrieb {
+            f.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+            f.orderFrontRegardless()
+            Task { if await Demo.versuche(self) { return }; if await TestlaufHell.versuche(self) { return }; if await TestlaufSuche.versuche(self) { return }; if await TestlaufVorlage.versuche(self) { return }; if await TestlaufBilder.versuche(self) { return }; if await TestlaufTempo.versuche(self) { return }; if await TestlaufGross.versuche(self) { return }; if await TestlaufCode.versuche(self) { return }; if await TestlaufPflege.versuche(self) { return }; if await TestlaufBloecke.versuche(self) { return }; if await TestlaufTabelle.versuche(self) { return }; if await TestlaufB.versuche(self) { return }; if await TestlaufVerweise.versuche(self) { return }; await Testlauf(self).los() }
+        } else {
+            f.center()
+            if demoModus { f.orderFrontRegardless() } else { f.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }   // Demo stiehlt keinen Fokus
+            if demoModus { Task { _ = await Demo.versuche(self) } }
+        }
+    }
+
+    /// .docx auf das Dock-Symbol gezogen oder per „Öffnen mit“: Formatierung als Vorlage übernehmen, wie Cmd+O.
+    func application(_ a: NSApplication, open urls: [URL]) {
+        for u in urls where u.pathExtension.lowercased() == "docx" { Task { await heft.wordVorlage(u) } }
+    }
+    func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { heft.sichern(); return .terminateNow }
+    func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
+
+    @objc func neueSeite() { heft.neueSeite() }
+    @objc func pdfSichern() { heft.pdfSichern() }
+    @objc func wordVorlage() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [UTType(filenameExtension: "docx")].compactMap { $0 }
+        p.message = "Word-Datei wählen: Heft übernimmt ihre Formatierung für einen neuen Ordner."
+        guard p.runModal() == .OK, let u = p.url else { return }
+        Task { await heft.wordVorlage(u) }
+    }
+    @objc func ordnerWaehlen() { heft.ordnerWaehlen() }
+    @objc func neuerOrdner() { heft.neuerOrdner() }
+    @objc func sucheOeffnen() { Suche.zeige(self) }
+    @objc func graphUmschalten() { withAnimation(Bewegung.gleit) { heft.modus = heft.modus == .graph ? .schreiben : .graph } }
+
+    private func baueMenue() {
+        let bar = NSMenu()
+        func menue(_ titel: String, _ punkte: [(String, Selector?, String)]) {
+            let kopf = NSMenuItem(); bar.addItem(kopf)
+            let m = NSMenu(title: titel); kopf.submenu = m
+            for (t, s, k) in punkte { if t == "-" { m.addItem(.separator()) } else { m.addItem(NSMenuItem(title: t, action: s, keyEquivalent: k)) } }
+            m.items.forEach { if $0.action == #selector(App.neueSeite) || $0.action == #selector(App.wordVorlage) || $0.action == #selector(App.pdfSichern) || $0.action == #selector(App.sucheOeffnen) || $0.action == #selector(App.graphUmschalten) { $0.target = self } }
+        }
+        menue("Heft", [("Heft beenden", #selector(NSApplication.terminate(_:)), "q")])
+        menue("Ablage", [("Neue Seite", #selector(App.neueSeite), "n"), ("Neuer Ordner…", #selector(App.neuerOrdner), "N"), ("Word-Vorlage öffnen…", #selector(App.wordVorlage), "o"), ("Ordner wählen…", #selector(App.ordnerWaehlen), "O"), ("PDF sichern", #selector(App.pdfSichern), "e"), ("Suchen…", #selector(App.sucheOeffnen), "k"), ("Schnellsuche", #selector(App.sucheOeffnen), "p"), ("-", nil, ""), ("Fenster schließen", #selector(NSWindow.performClose(_:)), "w")])
+        menue("Ansicht", [("Graph", #selector(App.graphUmschalten), "g")])
+        menue("Bearbeiten", [("Widerrufen", Selector(("undo:")), "z"), ("Wiederholen", Selector(("redo:")), "Z"), ("-", nil, ""),
+                             ("Ausschneiden", #selector(NSText.cut(_:)), "x"), ("Kopieren", #selector(NSText.copy(_:)), "c"), ("Einsetzen", #selector(NSText.paste(_:)), "v"), ("Alles auswählen", #selector(NSText.selectAll(_:)), "a"), ("-", nil, ""),
+                             ("In Seite suchen…", #selector(NSTextView.performFindPanelAction(_:)), "f")])
+        menue("Format", [("Fett", #selector(Textansicht.fett(_:)), "b"), ("Kursiv", #selector(Textansicht.kursiv(_:)), "i")])
+        bar.items.compactMap(\.submenu).flatMap(\.items).filter { $0.action == #selector(NSTextView.performFindPanelAction(_:)) }.forEach { $0.tag = Int(NSFindPanelAction.showFindPanel.rawValue) }
+        NSApp.mainMenu = bar
+    }
+}
+
+let app = NSApplication.shared
+let delegate = App()
+app.delegate = delegate
+app.setActivationPolicy(testbetrieb ? .prohibited : .regular)
+app.run()

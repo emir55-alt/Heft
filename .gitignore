@@ -1,0 +1,4 @@
+app/kern/target/
+app/Heft.app/
+*.bak-*
+.DS_Store

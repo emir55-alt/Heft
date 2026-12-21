@@ -1,0 +1,77 @@
+// Der Tresor ist ein normaler Ordner. Hier: anlegen, einlesen, auf Änderungen im Finder hören.
+import Foundation
+import CoreServices
+
+struct Knoten: Identifiable, Hashable {
+    let url: URL
+    let ordner: Bool
+    var kinder: [Knoten] = []
+    var id: String { url.path }
+    /// Skript oder andere Textdatei: nur lesen, kein Verweisziel.
+    var code: Bool { !ordner && url.pathExtension.lowercased() != "md" }
+    var name: String { ordner || code ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent }
+    var seiten: Int { ordner ? kinder.reduce(0) { $0 + $1.seiten } : 1 }
+}
+
+enum Tresor {
+    static var wurzel: URL {
+        if let e = ProcessInfo.processInfo.environment["HEFT_ROOT"] { return URL(fileURLWithPath: e) }
+        if ProcessInfo.processInfo.environment["HEFT_TEST"] != nil { return testWurzel }
+        // Ordner wechseln: defaults write local.heft.app wurzel <pfad>  (zurück: defaults delete local.heft.app wurzel)
+        if let w = UserDefaults.standard.string(forKey: "wurzel") { return URL(fileURLWithPath: (w as NSString).expandingTildeInPath) }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Heft")
+    }
+    // Tests schreiben in die Seite: ohne HEFT_ROOT nie ~/Heft, sondern ein frischer Wegwerf-Ordner.
+    static let testWurzel = FileManager.default.temporaryDirectory.appendingPathComponent("heft-test-\(UUID().uuidString)")
+
+    /// Legt den Tresor an und, nur wenn es Deutsch/ noch nicht gibt, den Beispielordner. Überschreibt nie etwas.
+    static func anlegen() {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: wurzel, withIntermediateDirectories: true)
+        let deutsch = wurzel.appendingPathComponent("Deutsch")
+        guard !fm.fileExists(atPath: deutsch.path), let res = Bundle.main.resourceURL?.appendingPathComponent("beispiel") else { return }
+        try? fm.copyItem(at: res, to: deutsch)
+    }
+
+    /// Bau- und Paketordner aus Projekten bleiben unsichtbar. Gleiche Liste in kern/src/tresor.rs.
+    static let ausgelassen: Set<String> = ["node_modules", "bin", "obj", "dist", "build", "target", "__pycache__", "venv"]
+    static let codeEndungen: Set<String> = ["py", "cs", "sql", "js", "ts", "tsx", "jsx", "java", "c", "h", "cpp", "kt", "sh", "html", "css", "json", "txt", "xml", "yml", "yaml", "r"]
+
+    static func lies(_ ordner: URL = wurzel) -> [Knoten] {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: ordner, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+        var out: [Knoten] = []
+        for u in urls {
+            let n = u.lastPathComponent
+            let istOrdner = (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+            if istOrdner {
+                if ausgelassen.contains(n) { continue }
+                let kinder = lies(u)
+                // PDF/ und bilder/ legt Heft selbst an: nur zeigen, wenn Notizen oder Skripte drinliegen
+                if (n == "PDF" || n == "bilder") && kinder.isEmpty { continue }
+                out.append(Knoten(url: u, ordner: true, kinder: kinder))
+            } else if u.pathExtension.lowercased() == "md" || codeEndungen.contains(u.pathExtension.lowercased()) {
+                out.append(Knoten(url: u, ordner: false))
+            }
+        }
+        return out.sorted { a, b in a.ordner != b.ordner ? a.ordner : a.name.localizedStandardCompare(b.name) == .orderedAscending }
+    }
+}
+
+/// FSEvents auf den ganzen Tresor. Der Rückruf kommt gebündelt (0,3 s) auf dem Hauptthread.
+final class Beobachter {
+    private var strom: FSEventStreamRef?
+    private let aenderung: () -> Void
+
+    init(_ pfad: URL, aenderung: @escaping () -> Void) {
+        self.aenderung = aenderung
+        var ctx = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
+        let cb: FSEventStreamCallback = { _, info, _, _, _, _ in
+            guard let info else { return }
+            Unmanaged<Beobachter>.fromOpaque(info).takeUnretainedValue().aenderung()
+        }
+        strom = FSEventStreamCreate(nil, cb, &ctx, [pfad.path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3, FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer))
+        if let strom { FSEventStreamSetDispatchQueue(strom, .main); FSEventStreamStart(strom) }
+    }
+
+    deinit { if let strom { FSEventStreamStop(strom); FSEventStreamInvalidate(strom); FSEventStreamRelease(strom) } }
+}
