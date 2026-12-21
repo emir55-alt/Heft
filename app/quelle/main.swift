@@ -44,9 +44,9 @@ final class App: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { heft.sichern(); return .terminateNow }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
 
-    /// Esc in Graph oder Seiten: zurück zum Schreiben (Suche und /-Menü behalten ihr eigenes Esc).
+    /// Esc im Graph: zurück zum Schreiben. Nicht in "Seiten": dort schreibt man weiter, Esc gehört dem Text.
     func esc(_ code: UInt16, _ mods: NSEvent.ModifierFlags) -> Bool {
-        guard code == 53, mods.intersection([.command, .option, .control, .shift]).isEmpty, heft.modus != .schreiben, !Suche.offen, !Slash.offen else { return false }
+        guard code == 53, mods.intersection([.command, .option, .control, .shift]).isEmpty, heft.modus == .graph, !Suche.offen, !Slash.offen else { return false }
         zeigeSchreiben(); return true
     }
 

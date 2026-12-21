@@ -42,6 +42,7 @@ enum TestlaufPflege {
         }
         a.zeigeGraph(); pruefe("Esc im Graph = zurück zum Schreiben", a.esc(53, []) && m.modus == .schreiben)
         pruefe("Esc beim Schreiben bleibt beim Text", !a.esc(53, []))
+        a.zeigeSeiten(); pruefe("Esc in Seiten bleibt beim Text", !a.esc(53, []) && m.modus == .seiten); a.zeigeSchreiben()
         pruefe("⌥⌘↓/↑ blättert zur Nachbarseite und zurück", nach != nil && nach != vorher && m.seite?.lastPathComponent == vorher?.lastPathComponent)
 
         let tv = Textansicht(frame: NSRect(x: 0, y: 0, width: 400, height: 200)); tv.allowsUndo = true
