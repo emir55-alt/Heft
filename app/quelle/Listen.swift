@@ -49,7 +49,34 @@ extension Textansicht {
         tausche(NSRange(location: ort, length: 1), zu ? "x" : " ", cursor: a.location)
     }
 
+    /// Gehört die Zeile zu einer Hinweis-Box? (Zitatzeilen darüber bis zur Kopfzeile "> [!typ]")
+    private func imHinweis(_ anfang: Int) -> Bool {
+        let s = string as NSString
+        var a = anfang
+        while true {
+            let z = s.lineRange(for: NSRange(location: a, length: 0)), t = s.substring(with: z)
+            guard t.hasPrefix(">") else { return false }
+            if Hinweise.kopf.firstMatch(in: t, range: NSRange(location: 0, length: (t as NSString).length)) != nil { return true }
+            if z.location == 0 { return false }
+            a = z.location - 1
+        }
+    }
+
+    /// `"` + Leertaste am Zeilenanfang macht ein Zitat (wie in Notion).
+    override func insertText(_ text: Any, replacementRange: NSRange) {
+        if (text as? String) == " ", replacementRange.location == NSNotFound, let z = lage(), z.col == 1, z.text.hasPrefix("\""), !imCode(z.anfang) {
+            tausche(NSRange(location: z.anfang, length: 1), "> ", cursor: z.anfang + 2); return
+        }
+        super.insertText(text, replacementRange: replacementRange)
+    }
+
     override func insertNewline(_ sender: Any?) {
+        let e = NSApp.currentEvent
+        zeilenende(weich: e?.type == .keyDown && e!.modifierFlags.contains(.shift), sender)
+    }
+
+    /// Return (weich = ⇧Return). Zitat wie in Notion: Return am Ende verlässt es, ⇧Return bleibt drin.
+    func zeilenende(weich: Bool, _ sender: Any? = nil) {
         guard let z = lage() else { super.insertNewline(sender); return }
         let c = selectedRange().location
         if imCode(c) {
@@ -67,8 +94,12 @@ extension Textansicht {
             tausche(NSRange(location: c, length: 0), neu, cursor: c + (neu as NSString).length); return
         }
         if let m = Self.zitatRe.firstMatch(in: z.text, range: NSRange(location: 0, length: (z.text as NSString).length)), z.col >= m.range.length {
-            if (z.text as NSString).length == m.range.length { tausche(NSRange(location: z.anfang, length: m.range.length), "", cursor: z.anfang); return }
-            tausche(NSRange(location: c, length: 0), "\n> ", cursor: c + 3); return
+            let hinweis = imHinweis(z.anfang)
+            if (z.text as NSString).length == m.range.length {   // leere Zitatzeile: raus, Leerzeile trennt vom Zitat
+                tausche(NSRange(location: z.anfang, length: m.range.length), hinweis ? "" : "\n", cursor: z.anfang + (hinweis ? 0 : 1)); return
+            }
+            if weich || hinweis || z.col < (z.text as NSString).length { tausche(NSRange(location: c, length: 0), "\n> ", cursor: c + 3); return }
+            tausche(NSRange(location: c, length: 0), "\n\n", cursor: c + 2); return
         }
         super.insertNewline(sender)
     }
@@ -93,7 +124,13 @@ extension Textansicht {
 
     /// Backspace direkt hinter dem Marker: erst ausrücken, auf Ebene 0 den Marker entfernen (Text bleibt). false = normal löschen.
     func listeRueckwaerts() -> Bool {
-        guard let z = lage(), !imCode(selectedRange().location), let l = liste(z.text), z.col == l.laenge else { return false }
+        guard let z = lage(), !imCode(selectedRange().location) else { return false }
+        if let m = Self.zitatRe.firstMatch(in: z.text, range: NSRange(location: 0, length: (z.text as NSString).length)), m.range.length > 0, z.col == m.range.length, !imHinweis(z.anfang) {
+            // Zitat wird Text; Zeile darüber noch im Zitat: Leerzeile, sonst zöge Markdown den Text ins Zitat
+            let davor = z.anfang > 0 && (string as NSString).substring(with: (string as NSString).lineRange(for: NSRange(location: z.anfang - 1, length: 0))).hasPrefix(">")
+            tausche(NSRange(location: z.anfang, length: m.range.length), davor ? "\n" : "", cursor: z.anfang + (davor ? 1 : 0)); return true
+        }
+        guard let l = liste(z.text), z.col == l.laenge else { return false }
         if l.einzug > 0 { rueckeAus(z, l) } else { tausche(NSRange(location: z.anfang, length: l.laenge), "", cursor: z.anfang) }
         return true
     }

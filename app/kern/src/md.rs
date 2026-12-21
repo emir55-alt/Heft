@@ -105,7 +105,7 @@ fn callout(body: &str) -> Option<String> {
     let (typ, r) = r.split_once("\\]")?;
     if typ.is_empty() || !typ.chars().all(|c| c.is_alphabetic() || c == '-') { return None; }
     let r = r.strip_prefix("\\-").or_else(|| r.strip_prefix("\\+")).unwrap_or(r);
-    let (titel, inhalt) = r.split_once('\n').unwrap_or((r, ""));
+    let (titel, inhalt) = r.split_once(" \\\n").or_else(|| r.split_once('\n')).unwrap_or((r, ""));
     let titel = titel.trim();
     let titel = if titel.is_empty() { let mut c = typ.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() } else { titel.to_string() };
     let inhalt = inhalt.trim();
@@ -118,6 +118,7 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
     let opts = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
     let mut st: Vec<String> = vec![String::new()];
     let mut lists: Vec<bool> = vec![]; // true = nummeriert
+    let mut zitat = 0usize; // Tiefe verschachtelter Zitate
     let mut starts: Vec<Option<u64>> = vec![]; // je Liste: Nummer des ersten Punkts, wenn nicht 1
     let mut aufgaben: Vec<(usize, bool)> = vec![]; // je Liste: Startposition, nur Aufgaben?
     let mut items: Vec<Option<bool>> = vec![]; // Aufgabe: Some(erledigt)
@@ -152,6 +153,7 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
                 blocks.push((rng.start, rng.end));
             }
         }
+        match &ev { Event::Start(Tag::BlockQuote(_)) => zitat += 1, Event::End(TagEnd::BlockQuote(_)) => zitat -= 1, _ => {} }
         match ev {
             Event::Start(Tag::MetadataBlock(_)) => meta = true,
             Event::End(TagEnd::MetadataBlock(_)) => meta = false,
@@ -268,7 +270,8 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
             Event::InlineHtml(h) if h.starts_with("<!--") => {}
             Event::InlineHtml(h) if matches!(h.to_ascii_lowercase().replace(' ', "").as_str(), "<br>" | "<br/>") => st.last_mut().unwrap().push_str(" \\\n"),
             Event::InlineHtml(h) => { andere = true; st.last_mut().unwrap().push_str(&esc(&h)); }
-            Event::SoftBreak => st.last_mut().unwrap().push('\n'),
+            // Im Zitat bleibt jede Zeile eine Zeile, wie im Editor (⇧Return).
+            Event::SoftBreak => st.last_mut().unwrap().push_str(if zitat > 0 { " \\\n" } else { "\n" }),
             Event::HardBreak => st.last_mut().unwrap().push_str(" \\\n"),
             Event::Rule => st.last_mut().unwrap().push_str("#line(length: 100%)\n\n"),
             Event::TaskListMarker(d) => { if let Some(i) = items.last_mut() { *i = Some(d); } }
@@ -309,6 +312,8 @@ mod tests {
     fn callout_toggle_code() {
         let t = to_typst("> [!hinweis] Merke\n> Inhalt hier\n\n> [!info]- Zu\n> x\n\n> [!tip]+\n> y\n\n> normal\n\n```python\ndef f(): return 1  # k\n```\n");
         assert!(t.contains("#strong[Merke]") && t.contains("Inhalt hier") && t.contains("#strong[Zu]") && t.contains("#strong[Tip]"), "{t}");
+        let z = to_typst("> eins\n> zwei\n\n> [!hinweis] T\n> a\n> b\n");
+        assert!(z.contains("eins \\\nzwei") && z.contains("#strong[T] \\\na \\\nb"), "{z}");
         assert!(!t.contains("hinweis") && t.contains("left: 1.5pt") && t.contains("lang: \"python\""), "{t}");
     }
 
