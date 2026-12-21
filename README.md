@@ -60,3 +60,7 @@ Weitere Modi sind zum Beispiel `sichern`, `suche`, `tabelle`, `verweise`, `graph
 ## Stand
 
 Heft ist ein Projekt in Arbeit. Bekannte Lücken: noch kein `.docx`-Export, nur macOS, nur Deutsch.
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE). Jeder darf den Code nutzen, ändern und weitergeben.
