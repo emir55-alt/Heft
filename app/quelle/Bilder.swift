@@ -268,7 +268,20 @@ extension Textansicht {
     override func deleteBackward(_ sender: Any?) { if !loescheGewaehltesBild(), !listeRueckwaerts() { super.deleteBackward(sender) } }
     override func deleteForward(_ sender: Any?) { if !loescheGewaehltesBild() { super.deleteForward(sender) } }
 
-    override func paste(_ sender: Any?) { if !bildAusZwischenablage(.general) { super.paste(sender) } }
+    override func paste(_ sender: Any?) { if !linkUmMarkierung(.general), !bildAusZwischenablage(.general) { super.paste(sender) } }
+
+    /// ⌘V mit markiertem Text und einer Web-Adresse in der Zwischenablage: `[Text](Adresse)` wie in Notion.
+    func linkUmMarkierung(_ pb: NSPasteboard) -> Bool {
+        let r = selectedRange(), s = string as NSString
+        guard r.length > 0, let u = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !u.contains(where: \.isWhitespace), let url = URL(string: u), ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? ""),
+              s.substring(with: r).rangeOfCharacter(from: .newlines) == nil else { return false }
+        let neu = "[" + s.substring(with: r) + "](" + u + ")"
+        guard shouldChangeText(in: r, replacementString: neu) else { return true }
+        replaceCharacters(in: r, with: neu); didChangeText()
+        setSelectedRange(NSRange(location: r.location + (neu as NSString).length, length: 0))
+        return true
+    }
 
     private func bilddateien(_ pb: NSPasteboard) -> [URL] {
         let u = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []

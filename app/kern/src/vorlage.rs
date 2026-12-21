@@ -77,6 +77,8 @@ r#"#let size = {sz}
 #set par(leading: pitch - cap, spacing: {spacing}, justify: {just}, first-line-indent: {ein})
 #set list(marker: [•], indent: {li} - {lh}, body-indent: {lh})
 #set enum(indent: {li} - {lh}, body-indent: {lh})
+#let aufgabe-einzug = {li} - {lh} - {lh}
+#let liste-einzug = {li} - {lh}
 #show heading: set block(above: 2 * pitch - cap, below: pitch - cap)
 #show heading.where(level: 1): set text(size: {tg}, weight: "{tw}")
 #show heading.where(level: 1): set align({ta})

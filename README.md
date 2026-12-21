@@ -37,6 +37,7 @@ A macOS editor on top of a folder of Markdown files, with clean PDF output via T
 | Tables | Tab ⇧Tab, arrow keys between cells (← → at the cell edge), Return goes down, Esc leaves |
 | Title | Return or ↓ jumps into the text, ↑ in the first line jumps back |
 | Tasks | ⌘Return checks or unchecks the task under the cursor |
+| Links | Select text and paste a URL to turn it into a link |
 | Views | ⌘1 Write, ⌘2 Pages, ⌘3 Graph, Esc leaves the graph |
 | Pages | ⌥⌘↑ / ⌥⌘↓ previous or next page in the sidebar |
 

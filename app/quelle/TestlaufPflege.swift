@@ -18,6 +18,10 @@ enum TestlaufPflege {
         let q = (try? String(contentsOf: quelle, encoding: .utf8)) ?? ""
         pruefe("Verweise nachgezogen: \(q.trimmingCharacters(in: .newlines))", q == "Siehe [[Neu]], [[Fach/Neu|hier]], [[Altbau]] und [[Neu]].\n")
         pruefe("Meldung zählt 3", m.meldung?.hasPrefix("3 Verweise") == true)
+        let namen = { ((try? FileManager.default.contentsOfDirectory(atPath: w.appendingPathComponent("Fach").path)) ?? []).sorted() }
+        pruefe("Nur Schreibweise ändern: \(namen())", m.umbenennen("neu") == "neu" && namen().contains("neu.md"))
+        pruefe("Und zurück", m.umbenennen("Neu") == "Neu" && namen().contains("Neu.md"))
+        pruefe("Punkt am Anfang abgelehnt", m.umbenennen(".versteckt") == "Neu" && namen().contains("Neu.md"))
 
         // Tippen ohne offene Seite legt eine Seite an und sichert dorthin
         if let k = t.suche(m.baum, "Neu") { m.loeschen(k) }
@@ -51,6 +55,12 @@ enum TestlaufPflege {
         tv.fett(nil); pruefe("⌘B nochmal löst", tv.string == "ein wort hier" && tv.selectedRange() == NSRange(location: 4, length: 4))
         tv.kursiv(nil); pruefe("⌘I setzt *", tv.string == "ein *wort* hier")
         let alt = tv.string
+        let pb = NSPasteboard(name: .init("heft.test")); pb.clearContents(); pb.setString("https://typst.app", forType: .string)
+        tv.string = "siehe Typst hier"; tv.setSelectedRange(NSRange(location: 6, length: 5))
+        pruefe("Link über Markierung einfügen", tv.linkUmMarkierung(pb) && tv.string == "siehe [Typst](https://typst.app) hier")
+        tv.setSelectedRange(NSRange(location: 0, length: 0)); pruefe("ohne Markierung normal einfügen", !tv.linkUmMarkierung(pb))
+        tv.setSelectedRange(NSRange(location: 0, length: 5)); pb.clearContents(); pb.setString("kein link", forType: .string)
+        pruefe("Text ist kein Link", !tv.linkUmMarkierung(pb))
         tv.string = "x\n  - [ ] Heft kaufen"; tv.setSelectedRange(NSRange(location: 8, length: 0))
         tv.aufgabeUmschalten(nil); pruefe("⌘Return hakt ab", tv.string == "x\n  - [x] Heft kaufen" && tv.selectedRange().location == 8)
         tv.aufgabeUmschalten(nil); pruefe("⌘Return öffnet wieder", tv.string == "x\n  - [ ] Heft kaufen")

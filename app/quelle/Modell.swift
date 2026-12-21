@@ -173,10 +173,11 @@ final class Heft: ObservableObject {
         let alt = s.deletingPathExtension().lastPathComponent
         let n = roh.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !n.isEmpty, n != alt else { return alt }
-        guard !n.contains("/"), !n.contains(":") else { meldung = T("Im Titel sind „/“ und „:“ nicht erlaubt.", "“/” and “:” are not allowed in the title."); return alt }
+        guard !n.contains("/"), !n.contains(":"), !n.hasPrefix(".") else { meldung = T("Im Titel sind „/“ und „:“ nicht erlaubt, und er darf nicht mit „.“ beginnen.", "“/” and “:” are not allowed in the title, and it must not start with “.”."); return alt }
         sichern()
         let ziel = s.deletingLastPathComponent().appendingPathComponent(n + ".md")
-        guard !FileManager.default.fileExists(atPath: ziel.path) else { meldung = T("„\(n)“ gibt es schon.", "“\(n)” already exists."); return alt }
+        let nurSchreibweise = ziel.path.lowercased() == s.path.lowercased()   // Mac-Dateisystem: "notiz" und "Notiz" sind dieselbe Datei
+        guard nurSchreibweise || !FileManager.default.fileExists(atPath: ziel.path) else { meldung = T("„\(n)“ gibt es schon.", "“\(n)” already exists."); return alt }
         let altRel = Verweise.rel(s)
         do { try FileManager.default.moveItem(at: s, to: ziel) } catch { meldung = error.localizedDescription; return alt }
         seite = ziel; auswahl = ziel; meldung = nil
@@ -261,7 +262,7 @@ final class Heft: ObservableObject {
         var weg: NSURL?
         do { try FileManager.default.trashItem(at: k.url, resultingItemURL: &weg) } catch { meldung = T("Löschen fehlgeschlagen: ", "Delete failed: ") + error.localizedDescription; return nil }
         if drin(seite) || drin(code) {
-            sichernTimer?.invalidate(); vorschauTimer?.invalidate()
+            sichernTimer?.invalidate(); vorschauTimer?.invalidate(); lauf += 1; laedt = false
             seite = nil; code = nil; text = ""; ungesichert = false; vorschau = Vorschau(); ladeId += 1
         }
         if drin(auswahl) { auswahl = nil }
@@ -279,7 +280,8 @@ final class Heft: ObservableObject {
         guard p.runModal() == .OK, let u = p.url else { return }
         sichern()
         UserDefaults.standard.set(u.path, forKey: "wurzel")
-        seite = nil; code = nil; auswahl = nil; text = ""; ungesichert = false; meldung = nil; modus = .schreiben
+        sichernTimer?.invalidate(); vorschauTimer?.invalidate(); lauf += 1; laedt = false   // laufende Vorschau des alten Ordners verwerfen
+        seite = nil; code = nil; auswahl = nil; text = ""; ungesichert = false; meldung = nil; modus = .schreiben; vorschau = Vorschau()
         neuLesen()
         aufgeklappt = Set(baum.filter(\.ordner).map(\.id))
         beobachter = Beobachter(Tresor.wurzel) { [weak self] in self?.neuLesen() }
@@ -291,7 +293,7 @@ final class Heft: ObservableObject {
         func flach(_ ks: [Knoten]) -> [Knoten] { ks.flatMap { $0.ordner ? (aufgeklappt.contains($0.id) ? flach($0.kinder) : []) : [$0] } }
         let l = flach(baum)
         guard !l.isEmpty else { return }
-        let jetzt = (seite ?? code)?.resolvingSymlinksInPath()
+        let jetzt = (code ?? seite)?.resolvingSymlinksInPath()   // bei offenem Skript bleibt `seite` auf der letzten Seite stehen
         let i = l.firstIndex { $0.url.resolvingSymlinksInPath() == jetzt }
         let ziel = i.map { max(0, min(l.count - 1, $0 + d)) } ?? (d > 0 ? 0 : l.count - 1)
         if ziel != i { oeffne(l[ziel].url) }

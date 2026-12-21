@@ -118,6 +118,8 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
     let opts = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
     let mut st: Vec<String> = vec![String::new()];
     let mut lists: Vec<bool> = vec![]; // true = nummeriert
+    let mut starts: Vec<Option<u64>> = vec![]; // je Liste: Nummer des ersten Punkts, wenn nicht 1
+    let mut aufgaben: Vec<(usize, bool)> = vec![]; // je Liste: Startposition, nur Aufgaben?
     let mut items: Vec<Option<bool>> = vec![]; // Aufgabe: Some(erledigt)
     let mut aligns: Vec<Vec<Alignment>> = vec![];
     let mut cells: Vec<Vec<String>> = vec![];
@@ -162,6 +164,10 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
                 Tag::List(n) => {
                     let o = st.last_mut().unwrap();
                     if !o.is_empty() && !o.ends_with('\n') { o.push('\n'); }
+                    // Unterliste einer Aufgabe: normaler Einzug, nicht der verkürzte der Aufgabenliste.
+                    if matches!(items.last(), Some(Some(_))) { o.push_str("#set list(indent: liste-einzug)\n"); }
+                    aufgaben.push((o.len(), true));
+                    starts.push(n.filter(|&n| n != 1));
                     lists.push(n.is_some());
                 }
                 Tag::Paragraph => { imgs.clear(); andere = false; st.push(String::new()); }
@@ -195,6 +201,13 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
                 TagEnd::TableHead => { in_head = false; head_len = cells.last().unwrap().len(); }
                 TagEnd::List(_) => {
                     lists.pop();
+                    starts.pop();
+                    // Reine Aufgabenliste (oberste Ebene): Kästchen statt Punkt, Unterlisten behalten ihren Punkt.
+                    if let Some((a, true)) = aufgaben.pop() { if lists.is_empty() {
+                        let o = st.last_mut().unwrap();
+                        o.insert_str(a, "#[#set list(marker: l => if l == 0 [] else [•], indent: aufgabe-einzug)\n");
+                        o.push_str("]\n");
+                    } }
                     if lists.is_empty() { st.last_mut().unwrap().push('\n'); }
                 }
                 TagEnd::Item => {
@@ -202,9 +215,9 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
                     let kind = *lists.last().unwrap_or(&false);
                     let task = match items.pop().flatten() {
                         Some(d) => format!("#cb({d}) "),
-                        None => String::new(),
+                        None => { if let Some(l) = aufgaben.last_mut() { l.1 = false; } String::new() }
                     };
-                    let line = format!("{} {task}{}\n", if kind { "+" } else { "-" }, indent_rest(&body));
+                    let line = format!("{} {task}{}\n", match (kind, starts.last_mut().and_then(Option::take)) { (true, Some(n)) => format!("{n}."), (true, None) => "+".into(), _ => "-".into() }, indent_rest(&body));
                     st.last_mut().unwrap().push_str(&line);
                 }
                 _ => {
@@ -227,6 +240,13 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
                         TagEnd::BlockQuote(_) => format!("#block(inset: (left: 0.6cm), stroke: (left: 1.5pt + gray))[{}]\n\n", body.trim_end()),
                         TagEnd::TableCell => { cells.last_mut().unwrap().push(body.trim().to_string()); String::new() }
                         TagEnd::TableRow => String::new(),
+                        // HTML-Block (`<details>` ...): Inhalt als Text zeigen statt verschlucken; reine Kommentare bleiben unsichtbar.
+                        TagEnd::HtmlBlock if !body.contains("#pagebreak()") => {
+                            let mut rest = body.clone();   // Kommentare raus, Text daneben ("<!-- x --> sichtbar") bleibt
+                            while let Some(a) = rest.find("<!--") { let e = rest[a..].find("-->").map_or(rest.len(), |e| a + e + 3); rest.replace_range(a..e, ""); }
+                            let zeilen: Vec<String> = rest.lines().map(str::trim_end).filter(|z| !z.trim().is_empty()).map(esc).collect();
+                            if zeilen.is_empty() { String::new() } else { format!("{}\n\n", zeilen.join(" \\\n")) }
+                        }
                         _ => body,
                     };
                     st.last_mut().unwrap().push_str(&o);
@@ -243,6 +263,11 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
             }
             Event::Code(s) => { andere = true; call = true; st.last_mut().unwrap().push_str(&format!("#raw({})", lit(&s))); }
             Event::Html(h) if h.trim() == UMBRUCH => st.last_mut().unwrap().push_str("#pagebreak()\n\n"),
+            // `List<String>`, `a <b> c`: als Text zeigen statt verschlucken; Kommentare bleiben unsichtbar, <br> bricht um.
+            Event::Html(h) => { andere = true; st.last_mut().unwrap().push_str(&h); }   // roh sammeln, TagEnd::HtmlBlock entscheidet
+            Event::InlineHtml(h) if h.starts_with("<!--") => {}
+            Event::InlineHtml(h) if matches!(h.to_ascii_lowercase().replace(' ', "").as_str(), "<br>" | "<br/>") => st.last_mut().unwrap().push_str(" \\\n"),
+            Event::InlineHtml(h) => { andere = true; st.last_mut().unwrap().push_str(&esc(&h)); }
             Event::SoftBreak => st.last_mut().unwrap().push('\n'),
             Event::HardBreak => st.last_mut().unwrap().push_str(" \\\n"),
             Event::Rule => st.last_mut().unwrap().push_str("#line(length: 100%)\n\n"),
@@ -260,6 +285,20 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn spitze_klammern_bleiben_sichtbar() {
+        let t = to_typst("Typ List<String> und <b>x</b>, Zeile<br>zwei <!-- weg -->\n");
+        let b = to_typst("Vorher\n\n<details>\nWichtig\n</details>\n\n<!--\nweg\n-->\n\n<!-- seitenumbruch -->\n");
+        let a = to_typst("- [ ] offen\n- [x] fertig\n  - unter\n\nText\n\n- normal\n");
+        assert!(a.matches("marker: l =>").count() == 1 && a.contains("- normal"), "{a}");
+        assert!(to_typst("3. drei\n4. vier\n").starts_with("3. drei\n+ vier"));
+        assert!(to_typst("3. drei\n   - unter\n4. vier\n").starts_with("3. drei"));
+        let c = to_typst("<!-- kommentar --> sichtbar\n");
+        assert!(c.contains("sichtbar") && !c.contains("kommentar"), "{c}");
+        assert!(b.contains("\\<details\\> \\\nWichtig") && !b.contains("weg") && b.contains("#pagebreak()"), "{b}");
+        assert!(t.contains("List\\<String\\>") && t.contains("\\<b\\>") && t.contains(" \\\n") && !t.contains("weg"), "{t}");
+    }
+
     #[test]
     fn verweise_im_pdf_ohne_klammern() {
         let t = to_typst("Siehe [[Seite|Anzeige]] und [[Ordner/Z]].\n");
