@@ -31,13 +31,26 @@ enum Farbe {
     static let schatten = Color(nsColor: NSColor(name: nil) { ap in NSColor(white: 0, alpha: ap.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 0.5 : 0.14) })
 }
 
+/// Text in der gewählten Sprache (Deutsch, Englisch).
+func T(_ de: String, _ en: String) -> String { UI.s.englisch ? en : de }
+
 /// Thema und die Stellen, aus denen Bewegungen wachsen (Fensterkoordinaten, y nach unten).
 final class UI: ObservableObject {
     static let s = UI()
     @Published var hell = UserDefaults.standard.bool(forKey: "hell")
     @Published var sucheOffen = false
+    /// Sprache der Oberfläche; ohne gespeicherten Wert die des Systems.
+    @Published var englisch: Bool = {
+        if let s = UserDefaults.standard.string(forKey: "sprache") { return s == "en" }
+        return !(Locale.preferredLanguages.first ?? "de").hasPrefix("de")
+    }()
     var lupe = CGRect.zero
     var themaMitte = CGPoint.zero
+
+    func setze(englisch en: Bool) {
+        englisch = en; UserDefaults.standard.set(en ? "en" : "de", forKey: "sprache")
+        delegate.baueMenue()
+    }
 
     var erscheinung: NSAppearance { NSAppearance(named: hell ? .aqua : .darkAqua)! }
 

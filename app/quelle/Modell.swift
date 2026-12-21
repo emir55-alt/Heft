@@ -103,7 +103,7 @@ final class Heft: ObservableObject {
     private func konfliktSichern(neu: Bool) {
         guard let s = seite else { return }
         if neu || konfliktZiel == nil { konfliktZiel = konfliktDatei(s) }
-        do { try Sichern.schreibe(text, nach: konfliktZiel!); ungesichert = false } catch { meldung = "Konfliktdatei fehlgeschlagen: \(error.localizedDescription)" }
+        do { try Sichern.schreibe(text, nach: konfliktZiel!); ungesichert = false } catch { meldung = T("Konfliktdatei fehlgeschlagen: ", "Conflict file failed: ") + error.localizedDescription }
     }
 
     /// Prüft Änderungsdatum (und beim Sichern immer den Inhalt) der offenen Datei. true = es wurde etwas behandelt.
@@ -112,7 +112,7 @@ final class Heft: ObservableObject {
         guard let s = seite, !verwaist else { return false }
         guard FileManager.default.fileExists(atPath: s.path) else {
             verwaist = true
-            meldung = "„\(s.deletingPathExtension().lastPathComponent)“ wurde gelöscht oder umbenannt. Heft legt sie nicht neu an."
+            meldung = T("„\(s.deletingPathExtension().lastPathComponent)“ wurde gelöscht oder umbenannt. Heft legt sie nicht neu an.", "“\(s.deletingPathExtension().lastPathComponent)” was deleted or renamed. Heft will not recreate it.")
             if ungesichert { konfliktSichern(neu: true) }
             return true
         }
@@ -123,7 +123,7 @@ final class Heft: ObservableObject {
         guard let fremd = String(data: daten, encoding: .utf8) else { return false }
         if ungesichert {
             konfliktSichern(neu: true)
-            meldung = "Die Datei wurde außerhalb geändert. Deine Fassung liegt als „\(konfliktZiel!.deletingPathExtension().lastPathComponent)“ daneben."
+            meldung = T("Die Datei wurde außerhalb geändert. Deine Fassung liegt als „\(konfliktZiel!.deletingPathExtension().lastPathComponent)“ daneben.", "The file was changed outside Heft. Your version is saved next to it as “\(konfliktZiel!.deletingPathExtension().lastPathComponent)”.")
             konfliktZiel = nil
         } else { meldung = nil }
         text = fremd; stand = (d, daten); ungesichert = false; sichernTimer?.invalidate()
@@ -173,16 +173,16 @@ final class Heft: ObservableObject {
         let alt = s.deletingPathExtension().lastPathComponent
         let n = roh.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !n.isEmpty, n != alt else { return alt }
-        guard !n.contains("/"), !n.contains(":") else { meldung = "Im Titel sind „/“ und „:“ nicht erlaubt."; return alt }
+        guard !n.contains("/"), !n.contains(":") else { meldung = T("Im Titel sind „/“ und „:“ nicht erlaubt.", "“/” and “:” are not allowed in the title."); return alt }
         sichern()
         let ziel = s.deletingLastPathComponent().appendingPathComponent(n + ".md")
-        guard !FileManager.default.fileExists(atPath: ziel.path) else { meldung = "„\(n)“ gibt es schon."; return alt }
+        guard !FileManager.default.fileExists(atPath: ziel.path) else { meldung = T("„\(n)“ gibt es schon.", "“\(n)” already exists."); return alt }
         let altRel = Verweise.rel(s)
         do { try FileManager.default.moveItem(at: s, to: ziel) } catch { meldung = error.localizedDescription; return alt }
         seite = ziel; auswahl = ziel; meldung = nil
         let z = verweiseNachziehen(von: altRel, auf: n)
         neuLesen()
-        if z > 0 { meldung = "\(z) Verweis\(z == 1 ? "" : "e") auf „\(n)“ angepasst." }
+        if z > 0 { meldung = T("\(z) Verweis\(z == 1 ? "" : "e") auf „\(n)“ angepasst.", "Updated \(z) link\(z == 1 ? "" : "s") to “\(n)”.") }
         return n
     }
 
@@ -214,14 +214,14 @@ final class Heft: ObservableObject {
 
     /// Neuen Ordner im Ordner der Auswahl anlegen, Name per Dialog.
     func neuerOrdner() {
-        let a = NSAlert(); a.messageText = "Neuer Ordner"; a.addButton(withTitle: "Anlegen"); a.addButton(withTitle: "Abbrechen")
-        let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24)); f.placeholderString = "Name"; a.accessoryView = f
+        let a = NSAlert(); a.messageText = T("Neuer Ordner", "New Folder"); a.addButton(withTitle: T("Anlegen", "Create")); a.addButton(withTitle: T("Abbrechen", "Cancel"))
+        let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24)); f.placeholderString = T("Name", "Name"); a.accessoryView = f
         a.window.initialFirstResponder = f
         guard a.runModal() == .alertFirstButtonReturn else { return }
         let n = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !n.isEmpty, !n.contains("/"), !n.contains(":"), !n.hasPrefix(".") else { meldung = "Ungültiger Ordnername."; return }
+        guard !n.isEmpty, !n.contains("/"), !n.contains(":"), !n.hasPrefix(".") else { meldung = T("Ungültiger Ordnername.", "Invalid folder name."); return }
         let u = ordnerDerAuswahl.appendingPathComponent(n, isDirectory: true)
-        guard !FileManager.default.fileExists(atPath: u.path) else { meldung = "„\(n)“ gibt es schon."; return }
+        guard !FileManager.default.fileExists(atPath: u.path) else { meldung = T("„\(n)“ gibt es schon.", "“\(n)” already exists."); return }
         do { try FileManager.default.createDirectory(at: u, withIntermediateDirectories: false) } catch { meldung = error.localizedDescription; return }
         aufgeklappt.insert(ordnerDerAuswahl.path); aufgeklappt.insert(u.path); auswahl = u; meldung = nil
         neuLesen()
@@ -245,7 +245,7 @@ final class Heft: ObservableObject {
         sichern()
         if url.pathExtension.lowercased() != "md" { code = url; auswahl = url; meldung = nil; return }
         code = nil
-        guard let daten = try? Data(contentsOf: url), let t = String(data: daten, encoding: .utf8) else { meldung = "„\(url.lastPathComponent)“ lässt sich nicht lesen."; return }
+        guard let daten = try? Data(contentsOf: url), let t = String(data: daten, encoding: .utf8) else { meldung = T("„\(url.lastPathComponent)“ lässt sich nicht lesen.", "“\(url.lastPathComponent)” cannot be read."); return }
         meldung = nil
         seite = url; auswahl = url; text = t; ladeBehalten = false; ladeId += 1; ungesichert = false
         verwaist = false; konfliktZiel = nil; stand = (datum(url), daten)
@@ -259,13 +259,13 @@ final class Heft: ObservableObject {
         sichern()
         let drin = { (u: URL?) in u.map { $0.path == k.url.path || $0.path.hasPrefix(k.url.path + "/") } ?? false }
         var weg: NSURL?
-        do { try FileManager.default.trashItem(at: k.url, resultingItemURL: &weg) } catch { meldung = "Löschen fehlgeschlagen: \(error.localizedDescription)"; return nil }
+        do { try FileManager.default.trashItem(at: k.url, resultingItemURL: &weg) } catch { meldung = T("Löschen fehlgeschlagen: ", "Delete failed: ") + error.localizedDescription; return nil }
         if drin(seite) || drin(code) {
             sichernTimer?.invalidate(); vorschauTimer?.invalidate()
             seite = nil; code = nil; text = ""; ungesichert = false; vorschau = Vorschau(); ladeId += 1
         }
         if drin(auswahl) { auswahl = nil }
-        meldung = "„\(k.name)“ liegt im Papierkorb."
+        meldung = T("„\(k.name)“ liegt im Papierkorb.", "“\(k.name)” is in the Trash.")
         neuLesen()
         return weg as URL?
     }
@@ -274,8 +274,8 @@ final class Heft: ObservableObject {
     func ordnerWaehlen() {
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
-        p.directoryURL = Tresor.wurzel; p.prompt = "Als Heft-Ordner nehmen"
-        p.message = "Welcher Ordner soll in Heft erscheinen? Notizen und Skripte darin werden angezeigt."
+        p.directoryURL = Tresor.wurzel; p.prompt = T("Als Heft-Ordner nehmen", "Use as Heft Folder")
+        p.message = T("Welcher Ordner soll in Heft erscheinen? Notizen und Skripte darin werden angezeigt.", "Which folder should appear in Heft? Notes and scripts inside it are shown.")
         guard p.runModal() == .OK, let u = p.url else { return }
         sichern()
         UserDefaults.standard.set(u.path, forKey: "wurzel")
@@ -287,15 +287,20 @@ final class Heft: ObservableObject {
     }
 
     func neueSeite() {
+        if let url = neueDatei() { oeffne(url) }
+    }
+
+    /// Legt "Unbenannt.md" (oder "Unbenannt 2.md" ...) im gewählten Ordner an, ohne sie zu öffnen.
+    private func neueDatei(_ inhalt: String = "") -> URL? {
         let fm = FileManager.default
         let ordner = ordnerDerAuswahl
         var url = ordner.appendingPathComponent("Unbenannt.md")
         var n = 2
         while fm.fileExists(atPath: url.path) { url = ordner.appendingPathComponent("Unbenannt \(n).md"); n += 1 }
-        do { try Data().write(to: url) } catch { meldung = error.localizedDescription; return }
+        do { try Data(inhalt.utf8).write(to: url) } catch { meldung = error.localizedDescription; return nil }
         aufgeklappt.insert(ordner.path)
         neuLesen()
-        oeffne(url)
+        return url
     }
 
     /// Word-Datei als Vorlage: neuer Ordner mit ihrem Namen, ihre Formatierung als formatvorlage.toml, darin eine leere Seite.
@@ -308,7 +313,7 @@ final class Heft: ObservableObject {
         do { try fm.createDirectory(at: ordner, withIntermediateDirectories: true) } catch { meldung = error.localizedDescription; return }
         let (von, nach) = (docx.path, ordner.appendingPathComponent("formatvorlage.toml").path)
         let r = await Task.detached { Kern.rufe(["vorlage-docx", von, nach]) }.value
-        guard r["ok"] as? Bool == true else { try? fm.removeItem(at: ordner); meldung = r["error"] as? String ?? "Word-Datei nicht lesbar."; return }
+        guard r["ok"] as? Bool == true else { try? fm.removeItem(at: ordner); meldung = r["error"] as? String ?? T("Word-Datei nicht lesbar.", "Word file cannot be read."); return }
         let seite = ordner.appendingPathComponent("Unbenannt.md")
         do { try Data().write(to: seite) } catch { meldung = error.localizedDescription; return }
         meldung = nil
@@ -320,6 +325,12 @@ final class Heft: ObservableObject {
     // MARK: Text und Sichern
 
     func textGeaendert(_ neu: String) {
+        // Getippt, ohne dass eine Seite offen ist: sofort eine Seite dafür anlegen, sonst geht der Text verloren.
+        // Editor nicht neu laden (kein oeffne), damit Cursor und Text bleiben, wo sie sind.
+        if seite == nil, code == nil, !neu.isEmpty {
+            guard let url = neueDatei(neu) else { return }
+            seite = url; auswahl = url; verwaist = false; konfliktZiel = nil; stand = (datum(url), Data(neu.utf8)); eigenschaftenLesen()
+        }
         text = neu
         abgabe = Kopf.feld("abgabe", in: neu)
         ungesichert = true
@@ -334,7 +345,7 @@ final class Heft: ObservableObject {
         if pruefeExtern(voll: true) { return }
         if verwaist { konfliktSichern(neu: false); return }
         do { try Sichern.schreibe(text, nach: s); ungesichert = false; meldung = nil; stand = (datum(s), Data(text.utf8)) }
-        catch { meldung = "Sichern fehlgeschlagen: \(error.localizedDescription)" }
+        catch { meldung = T("Sichern fehlgeschlagen: ", "Saving failed: ") + error.localizedDescription }
     }
 
     // MARK: Vorschau und PDF
@@ -361,7 +372,7 @@ final class Heft: ObservableObject {
                 var v = Vorschau(bilder: bilder)
                 if r["ok"] as? Bool == true {
                     v.schrift = r["schrift"] as? String ?? ""; v.groesse = r["groesse"] as? String ?? ""; v.zeilenabstand = r["zeilenabstand"] as? Double ?? 1
-                } else { v.fehler = r["error"] as? String ?? "Setzen fehlgeschlagen." ; v.bilder = self.vorschau.bilder }
+                } else { v.fehler = r["error"] as? String ?? T("Setzen fehlgeschlagen.", "Layout failed.") ; v.bilder = self.vorschau.bilder }
                 self.vorschau = v
                 let rest = max(0, 0.25 - (CACurrentMediaTime() - self.ladeStart))
                 if self.laedt { DispatchQueue.main.asyncAfter(deadline: .now() + rest) { if mein == self.lauf { withAnimation(Bewegung.ueber) { self.laedt = false } } } }
@@ -384,7 +395,7 @@ final class Heft: ObservableObject {
                 if !testbetrieb && !demoModus { NSWorkspace.shared.activateFileViewerSelecting([ziel]) }
                 withAnimation(Bewegung.auf) { pdf = .fertig }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
-            } else { meldung = r["error"] as? String ?? "PDF fehlgeschlagen."; fehlerN += 1 }
+            } else { meldung = r["error"] as? String ?? T("PDF fehlgeschlagen.", "PDF failed."); fehlerN += 1 }
             withAnimation(Bewegung.zu) { pdf = .ruhe }
         }
     }

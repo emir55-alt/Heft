@@ -28,7 +28,7 @@ final class App: NSObject, NSApplicationDelegate {
         if testbetrieb {
             f.setFrameOrigin(NSPoint(x: -20000, y: -20000))
             f.orderFrontRegardless()
-            Task { if await Demo.versuche(self) { return }; if await TestlaufHell.versuche(self) { return }; if await TestlaufSuche.versuche(self) { return }; if await TestlaufVorlage.versuche(self) { return }; if await TestlaufBilder.versuche(self) { return }; if await TestlaufTempo.versuche(self) { return }; if await TestlaufGross.versuche(self) { return }; if await TestlaufCode.versuche(self) { return }; if await TestlaufPflege.versuche(self) { return }; if await TestlaufBloecke.versuche(self) { return }; if await TestlaufTabelle.versuche(self) { return }; if await TestlaufB.versuche(self) { return }; if await TestlaufVerweise.versuche(self) { return }; await Testlauf(self).los() }
+            Task { if await Demo.versuche(self) { return }; if await TestlaufHell.versuche(self) { return }; if await TestlaufSprache.versuche(self) { return }; if await TestlaufSuche.versuche(self) { return }; if await TestlaufVorlage.versuche(self) { return }; if await TestlaufBilder.versuche(self) { return }; if await TestlaufTempo.versuche(self) { return }; if await TestlaufGross.versuche(self) { return }; if await TestlaufCode.versuche(self) { return }; if await TestlaufPflege.versuche(self) { return }; if await TestlaufBloecke.versuche(self) { return }; if await TestlaufTabelle.versuche(self) { return }; if await TestlaufB.versuche(self) { return }; if await TestlaufVerweise.versuche(self) { return }; await Testlauf(self).los() }
         } else {
             f.center()
             if demoModus { f.orderFrontRegardless() } else { f.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }   // Demo stiehlt keinen Fokus
@@ -48,7 +48,7 @@ final class App: NSObject, NSApplicationDelegate {
     @objc func wordVorlage() {
         let p = NSOpenPanel()
         p.allowedContentTypes = [UTType(filenameExtension: "docx")].compactMap { $0 }
-        p.message = "Word-Datei wählen: Heft übernimmt ihre Formatierung für einen neuen Ordner."
+        p.message = T("Word-Datei wählen: Heft übernimmt ihre Formatierung für einen neuen Ordner.", "Choose a Word file: Heft takes over its formatting for a new folder.")
         guard p.runModal() == .OK, let u = p.url else { return }
         Task { await heft.wordVorlage(u) }
     }
@@ -57,7 +57,7 @@ final class App: NSObject, NSApplicationDelegate {
     @objc func sucheOeffnen() { Suche.zeige(self) }
     @objc func graphUmschalten() { withAnimation(Bewegung.gleit) { heft.modus = heft.modus == .graph ? .schreiben : .graph } }
 
-    private func baueMenue() {
+    func baueMenue() {
         let bar = NSMenu()
         func menue(_ titel: String, _ punkte: [(String, Selector?, String)]) {
             let kopf = NSMenuItem(); bar.addItem(kopf)
@@ -65,13 +65,13 @@ final class App: NSObject, NSApplicationDelegate {
             for (t, s, k) in punkte { if t == "-" { m.addItem(.separator()) } else { m.addItem(NSMenuItem(title: t, action: s, keyEquivalent: k)) } }
             m.items.forEach { if $0.action == #selector(App.neueSeite) || $0.action == #selector(App.wordVorlage) || $0.action == #selector(App.pdfSichern) || $0.action == #selector(App.sucheOeffnen) || $0.action == #selector(App.graphUmschalten) { $0.target = self } }
         }
-        menue("Heft", [("Heft beenden", #selector(NSApplication.terminate(_:)), "q")])
-        menue("Ablage", [("Neue Seite", #selector(App.neueSeite), "n"), ("Neuer Ordner…", #selector(App.neuerOrdner), "N"), ("Word-Vorlage öffnen…", #selector(App.wordVorlage), "o"), ("Ordner wählen…", #selector(App.ordnerWaehlen), "O"), ("PDF sichern", #selector(App.pdfSichern), "e"), ("Suchen…", #selector(App.sucheOeffnen), "k"), ("Schnellsuche", #selector(App.sucheOeffnen), "p"), ("-", nil, ""), ("Fenster schließen", #selector(NSWindow.performClose(_:)), "w")])
-        menue("Ansicht", [("Graph", #selector(App.graphUmschalten), "g")])
-        menue("Bearbeiten", [("Widerrufen", Selector(("undo:")), "z"), ("Wiederholen", Selector(("redo:")), "Z"), ("-", nil, ""),
-                             ("Ausschneiden", #selector(NSText.cut(_:)), "x"), ("Kopieren", #selector(NSText.copy(_:)), "c"), ("Einsetzen", #selector(NSText.paste(_:)), "v"), ("Alles auswählen", #selector(NSText.selectAll(_:)), "a"), ("-", nil, ""),
-                             ("In Seite suchen…", #selector(NSTextView.performFindPanelAction(_:)), "f")])
-        menue("Format", [("Fett", #selector(Textansicht.fett(_:)), "b"), ("Kursiv", #selector(Textansicht.kursiv(_:)), "i")])
+        menue("Heft", [(T("Heft beenden", "Quit Heft"), #selector(NSApplication.terminate(_:)), "q")])
+        menue(T("Ablage", "File"), [(T("Neue Seite", "New Page"), #selector(App.neueSeite), "n"), (T("Neuer Ordner…", "New Folder…"), #selector(App.neuerOrdner), "N"), (T("Word-Vorlage öffnen…", "Open Word Template…"), #selector(App.wordVorlage), "o"), (T("Ordner wählen…", "Choose Folder…"), #selector(App.ordnerWaehlen), "O"), (T("PDF sichern", "Save PDF"), #selector(App.pdfSichern), "e"), (T("Suchen…", "Search…"), #selector(App.sucheOeffnen), "k"), (T("Schnellsuche", "Quick Search"), #selector(App.sucheOeffnen), "p"), ("-", nil, ""), (T("Fenster schließen", "Close Window"), #selector(NSWindow.performClose(_:)), "w")])
+        menue(T("Ansicht", "View"), [(T("Graph", "Graph"), #selector(App.graphUmschalten), "g")])
+        menue(T("Bearbeiten", "Edit"), [(T("Widerrufen", "Undo"), Selector(("undo:")), "z"), (T("Wiederholen", "Redo"), Selector(("redo:")), "Z"), ("-", nil, ""),
+                             (T("Ausschneiden", "Cut"), #selector(NSText.cut(_:)), "x"), (T("Kopieren", "Copy"), #selector(NSText.copy(_:)), "c"), (T("Einsetzen", "Paste"), #selector(NSText.paste(_:)), "v"), (T("Alles auswählen", "Select All"), #selector(NSText.selectAll(_:)), "a"), ("-", nil, ""),
+                             (T("In Seite suchen…", "Find in Page…"), #selector(NSTextView.performFindPanelAction(_:)), "f")])
+        menue(T("Format", "Format"), [(T("Fett", "Bold"), #selector(Textansicht.fett(_:)), "b"), (T("Kursiv", "Italic"), #selector(Textansicht.kursiv(_:)), "i")])
         bar.items.compactMap(\.submenu).flatMap(\.items).filter { $0.action == #selector(NSTextView.performFindPanelAction(_:)) }.forEach { $0.tag = Int(NSFindPanelAction.showFindPanel.rawValue) }
         NSApp.mainMenu = bar
     }

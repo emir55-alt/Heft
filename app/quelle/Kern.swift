@@ -58,9 +58,9 @@ enum Kern {
         let o = Pipe()
         p.standardOutput = o
         p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return ["ok": false, "error": "heft-kern lässt sich nicht starten: \(error.localizedDescription)"] }
+        do { try p.run() } catch { return ["ok": false, "error": T("heft-kern lässt sich nicht starten: ", "heft-kern cannot be started: ") + error.localizedDescription] }
         let daten = o.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
-        return (try? JSONSerialization.jsonObject(with: daten) as? [String: Any]) ?? ["ok": false, "error": "Keine Antwort vom Kern."]
+        return (try? JSONSerialization.jsonObject(with: daten) as? [String: Any]) ?? ["ok": false, "error": T("Keine Antwort vom Kern.", "No answer from the core.")]
     }
 }

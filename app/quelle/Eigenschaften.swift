@@ -67,7 +67,7 @@ enum Kopf {
             if d.path == w { break }
             d = d.deletingLastPathComponent()
         }
-        return "Standard"
+        return "Standard"   // Anzeige: Kopfzeile übersetzt
     }
 }
 
@@ -80,6 +80,7 @@ struct Eigenschaftenzeile: View {
 
 struct Kopfzeile: View {
     @ObservedObject var m: Heft
+    @ObservedObject var ui = UI.s
     @State var name: String
     @State private var offen = false
     @State private var vorlageOffen = false
@@ -90,7 +91,7 @@ struct Kopfzeile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            TextField("Titel", text: $name).textFieldStyle(.plain).font(.system(size: 38, weight: .bold)).focused($fokus)
+            TextField(T("Titel", "Title"), text: $name).textFieldStyle(.plain).font(.system(size: 38, weight: .bold)).focused($fokus)
                 .onSubmit { name = m.umbenennen(name) }
                 .onChange(of: fokus) { _, f in if !f { name = m.umbenennen(name) } }
                 .onExitCommand { name = m.seite?.deletingPathExtension().lastPathComponent ?? name; fokus = false }
@@ -99,27 +100,27 @@ struct Kopfzeile: View {
                 Button { if let a = m.abgabe, let d = Kopf.datum.date(from: a) { datum = d }; offen = true } label: {
                     chip("calendar") {
                         // Nur Symbol und Wert: mit offener Seitenansicht ist zu wenig Platz für Beschriftungen
-                        Text(m.abgabe.flatMap { Kopf.datum.date(from: $0) }.map(Self.lang) ?? "Abgabe").foregroundColor(Farbe.t(m.abgabe == nil ? 0.5 : 0.86))
+                        Text(m.abgabe.flatMap { Kopf.datum.date(from: $0) }.map(Self.lang) ?? T("Abgabe", "Due")).foregroundColor(Farbe.t(m.abgabe == nil ? 0.5 : 0.86))
                         if m.abgabe != nil {
                             Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundColor(Farbe.t(0.5))
                                 .highPriorityGesture(TapGesture().onEnded { m.entferneAbgabe() })   // Vorrang vor dem Chip-Button: kein Popover
                         }
                     }
-                }.buttonStyle(Druck()).help("Abgabedatum")
+                }.buttonStyle(Druck()).help(T("Abgabedatum", "Due date"))
                 .popover(isPresented: $offen, arrowEdge: .bottom) {
                     DatePicker("", selection: $datum, displayedComponents: .date).datePickerStyle(.graphical).labelsHidden().padding(12).aufquellen()
                         .onChange(of: datum) { _, d in m.setzeAbgabe(d) }
                 }
                 Button { vorlageOffen = true } label: {
-                    chip("doc.text") { Text(m.vorlageName) }
-                }.buttonStyle(Druck()).help("Formatvorlage")
+                    chip("doc.text") { Text(m.vorlageName == "Standard" ? T("Standard", "Default") : m.vorlageName) }
+                }.buttonStyle(Druck()).help(T("Formatvorlage", "Format template"))
                 .popover(isPresented: $vorlageOffen, arrowEdge: .bottom) { FormatvorlagePanel(m: m) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    static func lang(_ d: Date) -> String { let f = DateFormatter(); f.locale = Locale(identifier: "de_AT"); f.dateFormat = "d. MMMM"; return f.string(from: d) }
+    static func lang(_ d: Date) -> String { let f = DateFormatter(); f.locale = Locale(identifier: UI.s.englisch ? "en_US" : "de_AT"); f.dateFormat = UI.s.englisch ? "MMMM d" : "d. MMMM"; return f.string(from: d) }
 
     private func chip<C: View>(_ symbol: String, @ViewBuilder _ inhalt: () -> C) -> some View {
         HStack(spacing: 7) {

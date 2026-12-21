@@ -16,6 +16,8 @@ final class MenueAnsicht: NSView {
 
 enum Slash {
     struct Eintrag { let name: String; let symbol: String?; let kuerzel: String; let md: String; let zeile: Bool; var suche = ""; var zurueck = 0 }
+    static let englisch = ["Überschrift 1": "Heading 1", "Überschrift 2": "Heading 2", "Überschrift 3": "Heading 3", "Liste": "Bulleted List", "Nummerierte Liste": "Numbered List", "Aufgabe": "To-do", "Zitat": "Quote", "Tabelle": "Table", "Bild": "Image", "Code-Block": "Code Block", "Hinweis": "Callout", "Ausklapp-Block": "Toggle", "Trennlinie": "Divider", "Seitenumbruch": "Page Break"]
+    static func anzeige(_ e: Eintrag) -> String { UI.s.englisch ? (englisch[e.name] ?? e.name) : e.name }
     static let eintraege: [Eintrag] = [
         .init(name: "Text", symbol: "text.alignleft", kuerzel: "", md: "", zeile: false),
         .init(name: "Überschrift 1", symbol: nil, kuerzel: "H1", md: "# ", zeile: true),
@@ -71,8 +73,8 @@ enum Slash {
         guard i > 0, s.character(at: i - 1) == 0x2F, i - 1 != abgelehnt, i - 1 == 0 || isSpace(s.character(at: i - 2)) else { schliesse(); return }
         let filter = s.substring(with: NSRange(location: i, length: c - i))
         let o: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        let passt = eintraege.filter { filter.isEmpty || $0.name.range(of: filter, options: o) != nil || $0.suche.range(of: filter, options: o) != nil }
-        let t = passt.filter { $0.name.range(of: filter, options: o.union(.anchored)) != nil } + passt.filter { $0.name.range(of: filter, options: o.union(.anchored)) == nil }   // Wortanfang zuerst: "/Ta" -> Tabelle vor Zitat
+        let passt = eintraege.filter { filter.isEmpty || $0.name.range(of: filter, options: o) != nil || anzeige($0).range(of: filter, options: o) != nil || $0.suche.range(of: filter, options: o) != nil }
+        let t = passt.filter { anzeige($0).range(of: filter, options: o.union(.anchored)) != nil || $0.name.range(of: filter, options: o.union(.anchored)) != nil } + passt.filter { anzeige($0).range(of: filter, options: o.union(.anchored)) == nil && $0.name.range(of: filter, options: o.union(.anchored)) == nil }   // Wortanfang zuerst: "/Ta" -> Tabelle vor Zitat
         guard !t.isEmpty else { schliesse(); return }
         if start != i - 1 { wahl = 0 }
         ansicht = tv; start = i - 1; treffer = t; wahl = min(wahl, t.count - 1)
@@ -156,7 +158,7 @@ enum Slash {
             let l = NSTextField(labelWithString: t); l.font = f; l.textColor = c; l.frame = r; v.addSubview(l)
         }
         // von oben nach unten: Koordinaten mit y nach oben, deshalb von hoehe abziehen
-        text(verweis ? "Seiten" : "Blöcke", .systemFont(ofSize: 11, weight: .semibold), Farbe.nt(0.4), NSRect(x: rand + 10, y: hoehe - rand - 22, width: 200, height: 16))
+        text(verweis ? T("Seiten", "Pages") : T("Blöcke", "Blocks"), .systemFont(ofSize: 11, weight: .semibold), Farbe.nt(0.4), NSRect(x: rand + 10, y: hoehe - rand - 22, width: 200, height: 16))
         for (i, e) in treffer.enumerated() {
             let y = hoehe - rand - kopf - zeile * CGFloat(i + 1)
             let an = i == wahl, farbe: NSColor = an ? Farbe.ng() : Farbe.nt(0.88)
@@ -170,7 +172,7 @@ enum Slash {
                 let l = NSTextField(labelWithString: e.kuerzel); l.font = .systemFont(ofSize: 11.5, weight: .bold); l.textColor = farbe; l.alignment = .center
                 l.frame = NSRect(x: rand + 7, y: y + 8, width: 24, height: 16); v.addSubview(l)
             }
-            text(e.name, .systemFont(ofSize: 13), farbe, NSRect(x: rand + 38, y: y + 8, width: 170, height: 17))
+            text(verweis ? e.name : anzeige(e), .systemFont(ofSize: 13), farbe, NSRect(x: rand + 38, y: y + 8, width: 170, height: 17))
             if !e.kuerzel.isEmpty, e.symbol != nil { let l = NSTextField(labelWithString: e.kuerzel); l.font = .systemFont(ofSize: 12); l.textColor = farbe.withAlphaComponent(0.45); l.alignment = .right; l.lineBreakMode = .byTruncatingHead
                 l.frame = NSRect(x: breite - rand - 70, y: y + 8, width: 60, height: 16); v.addSubview(l) }
         }

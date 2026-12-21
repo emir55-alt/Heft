@@ -168,7 +168,7 @@ enum Formatvorlage {
         let alt: String
         if let t = try? String(contentsOf: ziel, encoding: .utf8) { alt = t }
         else if let s = standardText { alt = s }
-        else { throw Fehler(text: "Standardvorlage fehlt im Programm.") }
+        else { throw Fehler(text: T("Standardvorlage fehlt im Programm.", "Default template is missing from the app.")) }
         try Sichern.schreibe(aendere(alt, auf: w), nach: ziel)
         return ziel
     }
@@ -184,6 +184,7 @@ enum Formatvorlage {
 
 struct FormatvorlagePanel: View {
     @ObservedObject var m: Heft
+    @ObservedObject var ui = UI.s
     @State var w: VorlageWerte
     @State private var fehler: String?
     @State private var fehlerZahl = 0
@@ -201,17 +202,17 @@ struct FormatvorlagePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Formatvorlage").font(.system(size: 13, weight: .semibold))
-            gruppe("Text") {
-                zeile("Schrift") {
+            Text(T("Formatvorlage", "Format Template")).font(.system(size: 13, weight: .semibold))
+            gruppe(T("Text", "Text")) {
+                zeile(T("Schrift", "Font")) {
                     Menu {
                         ForEach(Self.schriften.contains(w.schrift) ? Self.schriften : [w.schrift] + Self.schriften, id: \.self) { f in Button(f) { w.schrift = f } }
                     } label: { Text(w.schrift).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).feld(breit: 150)
                 }
-                zeile("Größe") { zahlFeld($w.groesse); einheit("pt") }
+                zeile(T("Größe", "Size")) { zahlFeld($w.groesse); einheit("pt") }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Zeilenabstand").font(.system(size: 12)).foregroundColor(Farbe.t(0.5))
+                    Text(T("Zeilenabstand", "Line spacing")).font(.system(size: 12)).foregroundColor(Farbe.t(0.5))
                     HStack(spacing: 6) {
                         ForEach([1.0, 1.15, 1.5, 2.0], id: \.self) { v in
                             Button(v.formatted(zahl)) { w.zeilenabstand = v }.buttonStyle(Druck())
@@ -221,37 +222,37 @@ struct FormatvorlagePanel: View {
                                 .background(RoundedRectangle(cornerRadius: 6).fill(w.zeilenabstand == v ? Farbe.t() : Farbe.t(0.07)))
                         }
                         // Freies Feld bleibt leer, solange eine Vorgabe gewählt ist; sonst stünde der Wert doppelt da.
-                        TextField("Frei", value: Binding<Double?>(
+                        TextField(T("Frei", "Custom"), value: Binding<Double?>(
                             get: { [1.0, 1.15, 1.5, 2.0].contains(w.zeilenabstand) ? nil : w.zeilenabstand },
                             set: { if let v = $0, v > 0 { w.zeilenabstand = v } }), format: zahl)
                             .textFieldStyle(.plain).multilineTextAlignment(.trailing).feld(breit: 52)
                     }
                 }
-                zeile("Absatzabstand") {
-                    TextField("Leerzeile", text: Binding(get: { w.absatz == "leerzeile" ? "" : w.absatz }, set: { w.absatz = $0.trimmingCharacters(in: .whitespaces).isEmpty ? "leerzeile" : $0 }))
+                zeile(T("Absatzabstand", "Paragraph spacing")) {
+                    TextField(T("Leerzeile", "Blank line"), text: Binding(get: { w.absatz == "leerzeile" ? "" : w.absatz }, set: { w.absatz = $0.trimmingCharacters(in: .whitespaces).isEmpty ? "leerzeile" : $0 }))
                         .textFieldStyle(.plain).multilineTextAlignment(.trailing).feld(breit: 90)
                 }
-                zeile("Blocksatz") { Toggle("", isOn: $w.blocksatz).labelsHidden().toggleStyle(.switch).tint(Farbe.t()) }
-                zeile("Silbentrennung") { Toggle("", isOn: $w.silbentrennung).labelsHidden().toggleStyle(.switch).tint(Farbe.t()) }
-                zeile("Erstzeileneinzug") { zahlFeld($w.einzug); einheit("cm") }
+                zeile(T("Blocksatz", "Justified")) { Toggle("", isOn: $w.blocksatz).labelsHidden().toggleStyle(.switch).tint(Farbe.t()) }
+                zeile(T("Silbentrennung", "Hyphenation")) { Toggle("", isOn: $w.silbentrennung).labelsHidden().toggleStyle(.switch).tint(Farbe.t()) }
+                zeile(T("Erstzeileneinzug", "First-line indent")) { zahlFeld($w.einzug); einheit("cm") }
             }
-            gruppe("Ränder") {
+            gruppe(T("Ränder", "Margins")) {
                 HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 8) { rand("Oben", $w.oben); rand("Links", $w.links) }
-                    VStack(alignment: .leading, spacing: 8) { rand("Unten", $w.unten); rand("Rechts", $w.rechts) }
+                    VStack(alignment: .leading, spacing: 8) { rand(T("Oben", "Top"), $w.oben); rand(T("Links", "Left"), $w.links) }
+                    VStack(alignment: .leading, spacing: 8) { rand(T("Unten", "Bottom"), $w.unten); rand(T("Rechts", "Right"), $w.rechts) }
                 }
             }
-            gruppe("Kopfzeile") {
-                TextField("Kein Text", text: $w.kopf).textFieldStyle(.plain).feld(breit: nil)
+            gruppe(T("Kopfzeile", "Header")) {
+                TextField(T("Kein Text", "No text"), text: $w.kopf).textFieldStyle(.plain).feld(breit: nil)
             }
-            Text(fehler ?? (geltung.neu ? "Neue formatvorlage.toml: gilt für alle Seiten in \(geltung.ordner)" : "Gilt für alle Seiten in \(geltung.ordner)"))
+            Text(fehler ?? (geltung.neu ? T("Neue formatvorlage.toml: gilt für alle Seiten in \(geltung.ordner)", "New formatvorlage.toml: applies to all pages in \(geltung.ordner)") : T("Gilt für alle Seiten in \(geltung.ordner)", "Applies to all pages in \(geltung.ordner)")))
                 .font(.system(size: 11)).foregroundColor(Farbe.t(fehler == nil ? 0.4 : 0.8)).fixedSize(horizontal: false, vertical: true).schuettel(fehler == nil ? 0 : fehlerZahl)
         }
         .padding(16).frame(width: 320)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16)).tiefe(RoundedRectangle(cornerRadius: 16))
         .foregroundColor(Farbe.t(0.86)).aufquellen()
         .onChange(of: w) { _, n in
-            do { try Formatvorlage.anwende(n, m); fehler = nil } catch { fehlerZahl += 1; fehler = "Speichern fehlgeschlagen: \((error as? Formatvorlage.Fehler)?.text ?? error.localizedDescription)" }
+            do { try Formatvorlage.anwende(n, m); fehler = nil } catch { fehlerZahl += 1; fehler = T("Speichern fehlgeschlagen: ", "Saving failed: ") + "\((error as? Formatvorlage.Fehler)?.text ?? error.localizedDescription)" }
         }
     }
 

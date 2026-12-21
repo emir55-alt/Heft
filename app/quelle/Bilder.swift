@@ -166,7 +166,7 @@ extension Textansicht {
             NSBezierPath(roundedRect: l, xRadius: 9, yRadius: 9).fill()
             Farbe.nt(0.18).setStroke()
             let rand = NSBezierPath(roundedRect: l.insetBy(dx: 0.25, dy: 0.25), xRadius: 9, yRadius: 9); rand.lineWidth = 0.5; rand.stroke()
-            for (i, n) in ["Klein", "Halb", "Voll"].enumerated() {
+            for (i, n) in [T("Klein", "Small"), T("Halb", "Half"), T("Voll", "Full")].enumerated() {
                 let seg = NSRect(x: l.minX + CGFloat(i) * Self.leistenSegment.width, y: l.minY, width: Self.leistenSegment.width, height: l.height)
                 let an = e.stufe == Self.stufenNamen[i]
                 if an { Farbe.nt().setFill(); NSBezierPath(roundedRect: seg.insetBy(dx: 3, dy: 3), xRadius: 6, yRadius: 6).fill() }
@@ -288,7 +288,7 @@ extension Textansicht {
     /// "/"-Menü "Bild": Dateiauswahl.
     func bildWaehlen() {
         let p = NSOpenPanel()
-        p.allowedContentTypes = [.image]; p.allowsMultipleSelection = true; p.message = "Bilder einfügen"
+        p.allowedContentTypes = [.image]; p.allowsMultipleSelection = true; p.message = T("Bilder einfügen", "Insert images")
         let fertig: (NSApplication.ModalResponse) -> Void = { [weak self] r in if r == .OK { self?.bildEinfuegen(p.urls.map { .datei($0) }) } }
         if let w = window { p.beginSheetModal(for: w, completionHandler: fertig) } else { fertig(p.runModal()) }
     }

@@ -281,13 +281,13 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
         func punkt(_ t: String, _ an: Bool = true, _ f: @escaping () -> Void) {
             let i = NSMenuItem(title: t, action: #selector(menuPunkt(_:)), keyEquivalent: ""); i.target = self; i.representedObject = Aktion(f); i.isEnabled = an; m.addItem(i)
         }
-        punkt("Zeile darüber einfügen") { self.zeileEinfuegen(r) }
-        punkt("Zeile darunter einfügen") { self.zeileEinfuegen(r + 1) }
-        punkt("Spalte links einfügen") { self.spalteEinfuegen(s) }
-        punkt("Spalte rechts einfügen") { self.spalteEinfuegen(s + 1) }
+        punkt(T("Zeile darüber einfügen", "Insert Row Above")) { self.zeileEinfuegen(r) }
+        punkt(T("Zeile darunter einfügen", "Insert Row Below")) { self.zeileEinfuegen(r + 1) }
+        punkt(T("Spalte links einfügen", "Insert Column Left")) { self.spalteEinfuegen(s) }
+        punkt(T("Spalte rechts einfügen", "Insert Column Right")) { self.spalteEinfuegen(s + 1) }
         m.addItem(.separator())
-        punkt("Zeile löschen", tab.zeilen.count > 1) { self.zeileLoeschen(r) }
-        punkt("Spalte löschen", tab.spalten > 1) { self.spalteLoeschen(s) }
+        punkt(T("Zeile löschen", "Delete Row"), tab.zeilen.count > 1) { self.zeileLoeschen(r) }
+        punkt(T("Spalte löschen", "Delete Column"), tab.spalten > 1) { self.spalteLoeschen(s) }
         return m
     }
     @objc func menuPunkt(_ i: NSMenuItem) { (i.representedObject as? Aktion)?.f() }

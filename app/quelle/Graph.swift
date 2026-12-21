@@ -243,7 +243,7 @@ struct GraphAnsicht: View {
             }
         }
         .overlay(GraphEingaben(g: g))
-        .overlay { if g.laedt { Skelett(zeilen: 5).frame(width: 260, height: 90).transition(.opacity) } else if g.knoten.isEmpty { Text("Noch keine Seiten").font(.system(size: 13)).foregroundColor(Farbe.t(0.4)) } }
+        .overlay { if g.laedt { Skelett(zeilen: 5).frame(width: 260, height: 90).transition(.opacity) } else if g.knoten.isEmpty { Text(T("Noch keine Seiten", "No pages yet")).font(.system(size: 13)).foregroundColor(Farbe.t(0.4)) } }
         .background(Color(nsColor: Farbe.grund))
         .task { await g.lade(wurzel: Tresor.wurzel) }
     }

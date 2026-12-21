@@ -214,7 +214,7 @@ enum Suche {
         feld = NSTextField(frame: NSRect(x: 46, y: 0, width: breite - 62, height: 24))
         feld.isBordered = false; feld.drawsBackground = false; feld.focusRingType = .none
         feld.font = .systemFont(ofSize: 17); feld.textColor = Farbe.nt()
-        feld.placeholderAttributedString = NSAttributedString(string: "Seite oder Text suchen", attributes: [.font: NSFont.systemFont(ofSize: 17), .foregroundColor: Farbe.nt(0.35)])
+        feld.placeholderAttributedString = NSAttributedString(string: T("Seite oder Text suchen", "Search pages or text"), attributes: [.font: NSFont.systemFont(ofSize: 17), .foregroundColor: Farbe.nt(0.35)])
         feld.delegate = eingabe
         let bild = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)!.withSymbolConfiguration(.init(pointSize: 15, weight: .regular))!
         let lupeBild = NSImageView(image: bild)

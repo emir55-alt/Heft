@@ -27,6 +27,7 @@ struct Wurzel: View {
 
 struct Seitenleiste: View {
     @ObservedObject var m: Heft
+    @ObservedObject var ui = UI.s
     @Namespace private var auswahl
 
     var body: some View {
@@ -37,7 +38,7 @@ struct Seitenleiste: View {
                     Text("Heft").font(.system(size: 14, weight: .semibold)).foregroundColor(Farbe.t(0.92))
                     Button { m.ordnerWaehlen() } label: {
                         Text((Tresor.wurzel.path as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle).font(.system(size: 11)).foregroundColor(Farbe.t(0.4))
-                    }.buttonStyle(.plain).help("Anderen Ordner wählen")
+                    }.buttonStyle(.plain).help(T("Anderen Ordner wählen", "Choose another folder"))
                 }
             }.padding(.horizontal, 8).padding(.top, 44).padding(.bottom, 14)
             ScrollView {
@@ -47,7 +48,7 @@ struct Seitenleiste: View {
             Button { withAnimation(Bewegung.auf) { m.neueSeite() } } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "plus").font(.system(size: 12))
-                    Text("Neue Seite")
+                    Text(T("Neue Seite", "New Page"))
                     Spacer()
                     Text("⌘N").font(.system(size: 11)).foregroundColor(Farbe.t(0.3))
                 }.padding(.horizontal, 10).frame(height: 30).contentShape(Rectangle())
@@ -69,6 +70,7 @@ struct Seitenleiste: View {
 
 struct Zeile: View {
     @ObservedObject var m: Heft
+    @ObservedObject var ui = UI.s
     let k: Knoten
     let tiefe: Int
     let ns: Namespace.ID
@@ -95,13 +97,13 @@ struct Zeile: View {
             .contentShape(Rectangle())
         }.buttonStyle(Druck(stufe: 0.97)).foregroundColor(Farbe.t(0.86))
         .contextMenu {
-            Button("Im Finder zeigen") { NSWorkspace.shared.activateFileViewerSelecting([k.url]) }
+            Button(T("Im Finder zeigen", "Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([k.url]) }
             if k.ordner {
-                Button("Neue Seite hier") { m.auswahl = k.url; m.neueSeite() }
-                Button("Neuer Ordner hier…") { m.auswahl = k.url; m.neuerOrdner() }
+                Button(T("Neue Seite hier", "New Page Here")) { m.auswahl = k.url; m.neueSeite() }
+                Button(T("Neuer Ordner hier…", "New Folder Here…")) { m.auswahl = k.url; m.neuerOrdner() }
             }
             Divider()
-            Button("In den Papierkorb legen", role: .destructive) { withAnimation(Bewegung.zu) { m.loeschen(k) } }
+            Button(T("In den Papierkorb legen", "Move to Trash"), role: .destructive) { withAnimation(Bewegung.zu) { m.loeschen(k) } }
         }
     }
 }
@@ -126,14 +128,15 @@ struct Werkzeugleiste: View {
             GlassEffectContainer(spacing: 10) {
                 HStack(spacing: 10) {
                     HStack(spacing: 2) {
-                        segment("Schreiben", nil, .schreiben)
-                        segment("Seiten", "doc.richtext", .seiten)
+                        segment(T("Schreiben", "Write"), nil, .schreiben)
+                        segment(T("Seiten", "Pages"), "doc.richtext", .seiten)
                         segment("Graph", "point.3.connected.trianglepath.dotted", .graph)
                     }
                     .padding(3).glassEffect(.clear, in: Capsule()).tiefe(Capsule())
                     rund("magnifyingglass") { Suche.zeige(delegate) }
                         .opacity(ui.sucheOffen ? 0 : 1).animation(Bewegung.ueber, value: ui.sucheOffen)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ui.lupe = $0 }
+                    SprachKnopf(ui: ui)
                     ThemaKnopf(ui: ui)
                         .onGeometryChange(for: CGPoint.self) { CGPoint(x: $0.frame(in: .global).midX, y: $0.frame(in: .global).midY) } action: { ui.themaMitte = $0 }
                 }
@@ -154,7 +157,7 @@ struct Werkzeugleiste: View {
         let ruht = m.pdf == .ruhe
         return Button { m.pdfSichern() } label: {
             ZStack {
-                Text("PDF sichern").font(.system(size: 12.5, weight: .semibold)).opacity(ruht ? 1 : 0).scaleEffect(ruht ? 1 : 0.6)
+                Text(T("PDF sichern", "Save PDF")).font(.system(size: 12.5, weight: .semibold)).opacity(ruht ? 1 : 0).scaleEffect(ruht ? 1 : 0.6)
                 ProgressView().controlSize(.small).tint(Farbe.g()).opacity(m.pdf == .laeuft ? 1 : 0).scaleEffect(m.pdf == .laeuft ? 1 : 0.6)
                 Haken().trim(from: 0, to: m.pdf == .fertig ? 1 : 0).stroke(Farbe.g(), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)).frame(width: 13, height: 10).animation(m.pdf == .fertig ? .easeOut(duration: 0.3).delay(0.12) : .easeIn(duration: 0.1), value: m.pdf)
             }
@@ -177,10 +180,11 @@ struct Werkzeugleiste: View {
 
 struct Tisch: View {
     @ObservedObject var m: Heft
+    @ObservedObject var ui = UI.s
     var body: some View {
         VStack(spacing: 0) {
             let v = m.vorschau
-            Text(v.fehler ?? "Seite \(m.aktuelleSeite) von \(max(v.bilder.count, 1)) · A4 · \(v.schrift) \(v.groesse) · Zeilenabstand \(String(v.zeilenabstand).replacingOccurrences(of: ".", with: ","))")
+            Text(v.fehler ?? (ui.englisch ? "Page \(m.aktuelleSeite) of \(max(v.bilder.count, 1)) · A4 · \(v.schrift) \(v.groesse) · Line spacing \(v.zeilenabstand)" : "Seite \(m.aktuelleSeite) von \(max(v.bilder.count, 1)) · A4 · \(v.schrift) \(v.groesse) · Zeilenabstand \(String(v.zeilenabstand).replacingOccurrences(of: ".", with: ","))"))
                 .font(.system(size: 11.5)).foregroundColor(Farbe.t(0.5)).frame(height: 34)
             Seitenstapel(m: m).overlay(alignment: .top) {
                 if m.laedt && m.vorschau.bilder.isEmpty {
@@ -223,6 +227,16 @@ struct ThemaKnopf: View {
                 .rotationEffect(.degrees(dreh)).foregroundColor(Farbe.t(0.86)).frame(width: 32, height: 32).contentShape(Circle())
         }.buttonStyle(GlasKnopf(form: Circle())).klickring(klick, Circle())
         .onChange(of: ui.hell) { _, h in if sonne != h { withAnimation(Bewegung.gleit) { sonne = h; dreh += Bewegung.still ? 0 : 90 } } }
+    }
+}
+
+/// Sprache DE/EN: kleiner Knopf neben Hell/Dunkel.
+struct SprachKnopf: View {
+    @ObservedObject var ui: UI
+    var body: some View {
+        Button { ui.setze(englisch: !ui.englisch) } label: {
+            Text(ui.englisch ? "EN" : "DE").font(.system(size: 11.5, weight: .semibold)).foregroundColor(Farbe.t(0.86)).frame(width: 32, height: 32).contentShape(Circle())
+        }.buttonStyle(GlasKnopf(form: Circle())).help(T("Sprache: Deutsch (klicken für Englisch)", "Language: English (click for German)"))
     }
 }
 

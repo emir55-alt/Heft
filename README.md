@@ -18,6 +18,7 @@ A macOS editor on top of a folder of Markdown files, with clean PDF output via T
 - **Graph** of all pages and links as a galaxy, with hover, drag and zoom.
 - **Search** (⌘K) across titles and content of all pages.
 - **Tables** like in Notion: add rows and columns with a click.
+- **English and German**: switch the interface with the EN/DE button next to the theme toggle. On first launch Heft follows the system language.
 - **Light and dark mode**.
 - **Command line** `heft-kern` with JSON output (`liste`, `suche`, `verweise`, `graph`, `gliederung`), so scripts and AI assistants can find their way around the vault.
 
@@ -26,8 +27,6 @@ A macOS editor on top of a folder of Markdown files, with clean PDF output via T
 | ![Slash menu](bilder/slash.png) | ![Search](bilder/suche.png) |
 
 ![Graph of pages as a galaxy](bilder/graph.png)
-
-The interface is currently in German only.
 
 ## Structure
 
@@ -47,7 +46,7 @@ open Heft.app
 
 Without `HEFT_NICHT_INSTALLIEREN=1`, `bauen.sh` also copies the app to `/Applications`.
 
-The vault starts at `~/Heft`. Switch it via Ablage > Ordner wählen… (⌘⇧O).
+The vault starts at `~/Heft`. Switch it via File > Choose Folder… (⌘⇧O).
 
 ## Tests
 
@@ -61,7 +60,7 @@ Other modes include `sichern`, `suche`, `tabelle`, `verweise`, `graph` and `vorl
 
 ## Status
 
-Heft is a work in progress. Known gaps: no `.docx` export yet, macOS only, German UI only.
+Heft is a work in progress. Known gaps: no `.docx` export yet, macOS only. Error messages from the Rust core and code comments are still in German.
 
 ## License
 

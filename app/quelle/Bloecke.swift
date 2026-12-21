@@ -423,7 +423,7 @@ final class Rueckverweise: NSView {
 
     override func draw(_ r: NSRect) {
         Farbe.nt(0.12).setFill(); NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
-        ("Wird verlinkt von" as NSString).draw(at: NSPoint(x: 0, y: 12), withAttributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: Farbe.nt(0.4)])
+        (T("Wird verlinkt von", "Linked from") as NSString).draw(at: NSPoint(x: 0, y: 12), withAttributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: Farbe.nt(0.4)])
         for i in 0..<gezeigt {
             let a: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: Farbe.nt(i == hover ? 1 : 0.7), .underlineStyle: i == hover ? NSUnderlineStyle.single.rawValue : 0]
             (eintraege[i].name as NSString).draw(at: NSPoint(x: 0, y: Self.kopf + CGFloat(i) * Self.zeile + 1), withAttributes: a)
