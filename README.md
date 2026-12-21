@@ -28,6 +28,18 @@ A macOS editor on top of a folder of Markdown files, with clean PDF output via T
 
 ![Graph of pages as a galaxy](bilder/graph.png)
 
+## Keyboard
+
+| Where | Keys |
+|---|---|
+| `/` and `[[` menus | ↑ ↓ or Tab ⇧Tab to pick, Return to insert, Esc to close |
+| Search (⌘K) | ↑ ↓ or Tab ⇧Tab, Return opens |
+| Tables | Tab ⇧Tab, arrow keys between cells (← → at the cell edge), Return goes down, Esc leaves |
+| Title | Return or ↓ jumps into the text, ↑ in the first line jumps back |
+| Tasks | ⌘Return checks or unchecks the task under the cursor |
+| Views | ⌘1 Write, ⌘2 Pages, ⌘3 Graph, Esc back to writing |
+| Pages | ⌥⌘↑ / ⌥⌘↓ previous or next page in the sidebar |
+
 ## Structure
 
 - `app/quelle/`: SwiftUI and AppKit interface.

@@ -84,10 +84,11 @@ enum Slash {
     static func isSpace(_ u: unichar) -> Bool { u == 0x20 || u == 0x0A || u == 0x09 }
 
     /// Taste fürs offene Menü; true = verbraucht.
-    static func taste(_ code: UInt16) -> Bool {
+    static func taste(_ code: UInt16, shift: Bool = false) -> Bool {
         guard offen else { return false }
         switch code {
         case 125: wahl = (wahl + 1) % treffer.count; zeige()
+        case 48: wahl = (wahl + (shift ? treffer.count - 1 : 1)) % treffer.count; zeige()   // Tab / ⇧Tab
         case 126: wahl = (wahl + treffer.count - 1) % treffer.count; zeige()
         case 36, 76: waehle(treffer[wahl])
         case 53: abgelehnt = start; schliesse()
@@ -137,7 +138,7 @@ enum Slash {
     static func zeige() {
         guard let tv = ansicht, tv.window != nil else { return }
         if monitor == nil {
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in MainActor.assumeIsolated { taste(e.keyCode) ? nil : e } }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in MainActor.assumeIsolated { taste(e.keyCode, shift: e.modifierFlags.contains(.shift)) ? nil : e } }
         }
         if mausMonitor == nil {
             mausMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { e in MainActor.assumeIsolated {

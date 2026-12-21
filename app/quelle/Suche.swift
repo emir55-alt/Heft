@@ -75,7 +75,8 @@ final class Eingabe: NSObject, NSTextFieldDelegate {
     func control(_ c: NSControl, textView: NSTextView, doCommandBy s: Selector) -> Bool {
         switch s {
         case #selector(NSResponder.moveDown(_:)): Suche.bewege(1)
-        case #selector(NSResponder.moveUp(_:)): Suche.bewege(-1)
+        case #selector(NSResponder.moveUp(_:)), #selector(NSResponder.insertBacktab(_:)): Suche.bewege(-1)
+        case #selector(NSResponder.insertTab(_:)): Suche.bewege(1)
         case #selector(NSResponder.insertNewline(_:)): Task { await Suche.bestaetige() }
         case #selector(NSResponder.cancelOperation(_:)): Suche.schliesse()
         default: return false

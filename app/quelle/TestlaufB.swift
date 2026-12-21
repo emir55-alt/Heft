@@ -27,6 +27,9 @@ enum TestlaufB {
             tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
             tv.insertText("\n\n/", replacementRange: tv.selectedRange())
             pruefe("Menü am Textende offen (öffnet nach oben, wenn unten kein Platz)", Slash.offen)
+            let n = Slash.treffer.count, w0 = Slash.wahl
+            pruefe("Tab = nächster Eintrag", Slash.taste(48) && Slash.wahl == (w0 + 1) % n)
+            pruefe("Shift-Tab = voriger Eintrag", Slash.taste(48, shift: true) && Slash.wahl == w0)
             tv.insertText("auf", replacementRange: tv.selectedRange())
             pruefe("Filter \"auf\" lässt nur Aufgabe", Slash.treffer.map(\.name) == ["Aufgabe"])
             pruefe("Return wird verbraucht", Slash.taste(36))

@@ -294,9 +294,12 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
 
     // MARK: Bearbeiten
 
-    func fokus(_ r: Int, _ s: Int) {
+    /// `ende`: nil = ganzen Zellinhalt markieren (Tab), true/false = Cursor ans Ende/an den Anfang (Pfeiltasten).
+    func fokus(_ r: Int, _ s: Int, ende: Bool? = nil) {
         guard r >= 0, r < felder.count, s >= 0, s < felder[r].count else { return }
-        window?.makeFirstResponder(felder[r][s])
+        let f = felder[r][s]
+        window?.makeFirstResponder(f)
+        if let ende, let ed = f.currentEditor() { ed.selectedRange = NSRange(location: ende ? (f.stringValue as NSString).length : 0, length: 0) }
     }
 
     func fokusZeile(bei ort: Int) {
@@ -354,6 +357,12 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
             if r + 1 < z { fokus(r + 1, s) } else { zeileEinfuegen(z) }
         case #selector(NSResponder.moveUp(_:)): if r > 0 { fokus(r - 1, s) } else { verlasse(unten: false) }
         case #selector(NSResponder.moveDown(_:)): if r + 1 < z { fokus(r + 1, s) } else { verlasse(unten: true) }
+        case #selector(NSResponder.moveLeft(_:)):
+            let a = textView.selectedRange(); guard a.length == 0, a.location == 0 else { return false }
+            if s > 0 { fokus(r, s - 1, ende: true) } else if r > 0 { fokus(r - 1, n - 1, ende: true) } else { verlasse(unten: false) }
+        case #selector(NSResponder.moveRight(_:)):
+            let a = textView.selectedRange(); guard a.length == 0, a.location == (textView.string as NSString).length else { return false }
+            if s + 1 < n { fokus(r, s + 1, ende: false) } else if r + 1 < z { fokus(r + 1, 0, ende: false) } else { verlasse(unten: true) }
         case #selector(NSResponder.cancelOperation(_:)): verlasse(unten: true)
         default: return false
         }

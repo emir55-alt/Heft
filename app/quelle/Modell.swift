@@ -286,6 +286,17 @@ final class Heft: ObservableObject {
         ladeId += 1
     }
 
+    /// ⌥⌘↑/↓: vorige/nächste Seite in der sichtbaren Reihenfolge der Seitenleiste (zugeklappte Ordner übersprungen).
+    func blaettere(_ d: Int) {
+        func flach(_ ks: [Knoten]) -> [Knoten] { ks.flatMap { $0.ordner ? (aufgeklappt.contains($0.id) ? flach($0.kinder) : []) : [$0] } }
+        let l = flach(baum)
+        guard !l.isEmpty else { return }
+        let jetzt = (seite ?? code)?.resolvingSymlinksInPath()
+        let i = l.firstIndex { $0.url.resolvingSymlinksInPath() == jetzt }
+        let ziel = i.map { max(0, min(l.count - 1, $0 + d)) } ?? (d > 0 ? 0 : l.count - 1)
+        if ziel != i { oeffne(l[ziel].url) }
+    }
+
     func neueSeite() {
         if let url = neueDatei() { oeffne(url) }
     }

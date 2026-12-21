@@ -5,6 +5,17 @@ import AppKit
 final class Textansicht: NSTextView {
     @objc func fett(_ sender: Any?) { umschliesse("**") }
     @objc func kursiv(_ sender: Any?) { umschliesse("*") }
+    static let zumTitel = Notification.Name("heft.zumTitel")
+
+    /// ↑ in der ersten Textzeile (hinter dem Kopf): weiter in den Titel, wie in Notion.
+    override func moveUp(_ sender: Any?) {
+        let a = selectedRange(), start = min(max(gestaltung.kopfEnde, 0), (string as NSString).length)
+        super.moveUp(sender)
+        let b = selectedRange()   // erst normal bewegen: umbrochene erste Zeilen gehen zuerst zeilenweise hoch
+        if a.length == 0, a.location >= start, b.location < start || b == a {
+            setSelectedRange(a); NotificationCenter.default.post(name: Self.zumTitel, object: nil)
+        }
+    }
 
     /// Auswahl in Markdown-Zeichen setzen oder, wenn sie schon davon umschlossen ist, sie entfernen. Ein Undo-Schritt.
     func umschliesse(_ z: String) {

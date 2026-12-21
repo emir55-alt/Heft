@@ -41,6 +41,14 @@ extension Textansicht {
         tausche(NSRange(location: z.anfang, length: n), "", cursor: max(z.anfang, selectedRange().location - n))
     }
 
+    /// ⌘Return: Aufgabe in der Cursorzeile abhaken bzw. wieder öffnen.
+    @objc func aufgabeUmschalten(_ sender: Any?) {
+        guard let z = lage(), let l = liste(z.text), l.aufgabe else { NSSound.beep(); return }
+        let ort = z.anfang + l.einzug + l.marker.utf16.count + 2, a = selectedRange()   // Zeichen in "[ ]"
+        let zu = (string as NSString).substring(with: NSRange(location: ort, length: 1)) == " "
+        tausche(NSRange(location: ort, length: 1), zu ? "x" : " ", cursor: a.location)
+    }
+
     override func insertNewline(_ sender: Any?) {
         guard let z = lage() else { super.insertNewline(sender); return }
         let c = selectedRange().location

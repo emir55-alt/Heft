@@ -94,6 +94,13 @@ enum TestlaufTabelle {
         pruefe("Pfeil runter = Zelle darunter", fokusIn(w1.felder[1][1]))
         befehl(w1, w1.felder[1][1], #selector(NSResponder.moveUp(_:)))
         pruefe("Pfeil hoch = Zelle darüber", fokusIn(w1.felder[0][1]))
+        befehl(w1, w1.felder[0][1], #selector(NSResponder.moveLeft(_:)))
+        pruefe("Pfeil links am Zellanfang = Zelle links", fokusIn(w1.felder[0][0]))
+        befehl(w1, w1.felder[0][0], #selector(NSResponder.moveRight(_:)))
+        pruefe("Pfeil rechts am Zellende = Zelle rechts", fokusIn(w1.felder[0][1]))
+        let mitte = NSTextView(); mitte.string = "abc"; mitte.setSelectedRange(NSRange(location: 1, length: 0))
+        pruefe("Pfeil links mitten im Text bleibt in der Zelle", !w1.control(w1.felder[0][1], textView: mitte, doCommandBy: #selector(NSResponder.moveLeft(_:))))
+        w1.fokus(0, 1)
         w1.fokus(2, 1)
         let vor = tv.string
         befehl(w1, w1.felder[2][1], #selector(NSResponder.insertNewline(_:)))

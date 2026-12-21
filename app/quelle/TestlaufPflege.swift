@@ -27,12 +27,33 @@ enum TestlaufPflege {
         pruefe("Seite angelegt: \(neu?.lastPathComponent ?? "-")", neu?.lastPathComponent.hasPrefix("Unbenannt") == true)
         m.textGeaendert("Hallo ohne Seite, mehr\n"); m.sichern()
         pruefe("Text gesichert", neu.flatMap { try? String(contentsOf: $0, encoding: .utf8) } == "Hallo ohne Seite, mehr\n")
+        let vorher = m.seite
+        m.blaettere(-1); let nach = m.seite; m.blaettere(1)
+        await t.warte(0.3)
+        Kopfzeile.zumText()
+        if let tv = Suche.textansicht(a.fenster.contentView!) { pruefe("Return im Titel = Cursor am Textanfang", a.fenster.firstResponder === tv && tv.selectedRange().location == max(tv.gestaltung.kopfEnde, 0)) } else { pruefe("Textansicht da", false) }
+        if let tv = Suche.textansicht(a.fenster.contentView!) {
+            var kam = false; let o = NotificationCenter.default.addObserver(forName: Textansicht.zumTitel, object: nil, queue: nil) { _ in kam = true }
+            Kopfzeile.zumText(); tv.moveUp(nil); NotificationCenter.default.removeObserver(o)
+            pruefe("↑ in der ersten Zeile = zum Titel", kam)
+            kam = false; let o2 = NotificationCenter.default.addObserver(forName: Textansicht.zumTitel, object: nil, queue: nil) { _ in kam = true }
+            tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0)); tv.moveUp(nil); NotificationCenter.default.removeObserver(o2)
+            pruefe("↑ in Zeile 2 bleibt im Text (\(tv.string.debugDescription))", !kam && tv.selectedRange().location < (tv.string as NSString).length)
+        }
+        a.zeigeGraph(); pruefe("Esc im Graph = zurück zum Schreiben", a.esc(53, []) && m.modus == .schreiben)
+        pruefe("Esc beim Schreiben bleibt beim Text", !a.esc(53, []))
+        pruefe("⌥⌘↓/↑ blättert zur Nachbarseite und zurück", nach != nil && nach != vorher && m.seite?.lastPathComponent == vorher?.lastPathComponent)
 
         let tv = Textansicht(frame: NSRect(x: 0, y: 0, width: 400, height: 200)); tv.allowsUndo = true
         tv.string = "ein wort hier"; tv.setSelectedRange(NSRange(location: 4, length: 4))
         tv.fett(nil); pruefe("⌘B setzt **", tv.string == "ein **wort** hier" && tv.selectedRange() == NSRange(location: 6, length: 4))
         tv.fett(nil); pruefe("⌘B nochmal löst", tv.string == "ein wort hier" && tv.selectedRange() == NSRange(location: 4, length: 4))
         tv.kursiv(nil); pruefe("⌘I setzt *", tv.string == "ein *wort* hier")
+        let alt = tv.string
+        tv.string = "x\n  - [ ] Heft kaufen"; tv.setSelectedRange(NSRange(location: 8, length: 0))
+        tv.aufgabeUmschalten(nil); pruefe("⌘Return hakt ab", tv.string == "x\n  - [x] Heft kaufen" && tv.selectedRange().location == 8)
+        tv.aufgabeUmschalten(nil); pruefe("⌘Return öffnet wieder", tv.string == "x\n  - [ ] Heft kaufen")
+        tv.string = alt; tv.setSelectedRange(NSRange(location: 0, length: 0))
 
         pruefe("Absatz 6 -> 6pt", Formatvorlage.absatzWert("6") == "6pt")
         pruefe("Absatz 6,5 pt -> 6.5pt", Formatvorlage.absatzWert("6,5 pt") == "6.5pt")

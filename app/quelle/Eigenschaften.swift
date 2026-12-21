@@ -87,12 +87,20 @@ struct Kopfzeile: View {
     @State private var datum = Date()
     @FocusState private var fokus: Bool
 
+    /// Return/↓ im Titel: Cursor an den Anfang des Seitentexts (hinter den Kopf).
+    static func zumText() {
+        guard let w = NSApp.keyWindow ?? NSApp.windows.first, let v = w.contentView, let tv = Suche.textansicht(v) else { return }
+        w.makeFirstResponder(tv); tv.setSelectedRange(NSRange(location: min(max(tv.gestaltung.kopfEnde, 0), (tv.string as NSString).length), length: 0)); tv.scrollRangeToVisible(tv.selectedRange())
+    }
+
     init(m: Heft, name: String) { self.m = m; _name = State(initialValue: name) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             TextField(T("Titel", "Title"), text: $name).textFieldStyle(.plain).font(.system(size: 38, weight: .bold)).focused($fokus)
-                .onSubmit { name = m.umbenennen(name) }
+                .onSubmit { name = m.umbenennen(name); Self.zumText() }
+                .onKeyPress(.downArrow) { Self.zumText(); return .handled }
+                .onReceive(NotificationCenter.default.publisher(for: Textansicht.zumTitel)) { _ in fokus = true }
                 .onChange(of: fokus) { _, f in if !f { name = m.umbenennen(name) } }
                 .onExitCommand { name = m.seite?.deletingPathExtension().lastPathComponent ?? name; fokus = false }
             HStack(spacing: 8) {
