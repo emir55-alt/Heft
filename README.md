@@ -2,65 +2,67 @@
 
 <h1 align="center">Heft</h1>
 
-<p align="center">Schreiben wie in Notion, Dateien wie in Obsidian, abgeben wie in Word.<br>
-Ein Editor für macOS über einen Ordner voller Markdown-Dateien, mit sauberem PDF über Typst.</p>
+<p align="center">Write like Notion, keep files like Obsidian, hand in like Word.<br>
+A macOS editor on top of a folder of Markdown files, with clean PDF output via Typst.</p>
 
-![Schreiben links, die fertige A4-Seite live rechts](bilder/seiten.png)
+![Writing on the left, the finished A4 page live on the right](bilder/seiten.png)
 
-## Funktionen
+## Features
 
-- **Markdown-Ordner als Tresor**: Jede Seite ist eine `.md`-Datei, jeder Ordner ein Fach oder Projekt. Alles bleibt im Finder lesbar, kein eigenes Format, keine Cloud.
-- **Schreiben wie in Notion**: Markdown-Zeichen verschwinden beim Schreiben. Das `/`-Menü fügt Überschriften, Listen, Aufgaben, Zitate, Tabellen, Bilder, Code-Blöcke, Hinweise, Ausklapp-Blöcke, Trennlinien und Seitenumbrüche ein.
-- **Live-Seitenansicht**: Neben dem Text steht die fertige A4-Seite, gesetzt mit [Typst](https://typst.app), mit Silbentrennung, Blocksatz, Kopf- und Fußzeile.
-- **Formatvorlagen**: Eine `formatvorlage.toml` pro Ordner legt Ränder, Schrift, Zeilenabstand und Kopfzeile fest. Eine Word-Vorlage (`.docx`) lässt sich direkt übernehmen.
-- **PDF sichern** mit einem Klick, so wie es abgegeben wird.
-- **Verweise** mit `[[Seite]]` und `[[Ordner/Seite|Text]]`, mit Vorschlägen beim Tippen. Beim Umbenennen werden Verweise mitgezogen.
-- **Graph** aller Seiten und Verweise als Galaxie, mit Hover, Ziehen und Zoom.
-- **Suche** (⌘K) über Titel und Inhalt aller Seiten.
-- **Tabellen** wie in Notion: Zeilen und Spalten per Klick hinzufügen.
-- **Hell- und Dunkelmodus**.
-- **Kommandozeile** `heft-kern` mit JSON-Ausgabe (liste, suche, verweise, graph, gliederung), damit Skripte und KI-Assistenten sich im Tresor zurechtfinden.
+- **Markdown folder as vault**: every page is a `.md` file, every folder a subject or project. Everything stays readable in Finder: no custom format, no cloud.
+- **Write like Notion**: Markdown markers disappear while you type. The `/` menu inserts headings, lists, tasks, quotes, tables, images, code blocks, callouts, toggles, dividers and page breaks.
+- **Live page view**: next to the text you see the finished A4 page, typeset with [Typst](https://typst.app), with hyphenation, justified text, header and footer.
+- **Format templates**: a `formatvorlage.toml` per folder sets margins, font, line spacing and header. A Word template (`.docx`) can be imported directly.
+- **Save as PDF** in one click, ready to hand in.
+- **Links** with `[[Page]]` and `[[Folder/Page|Text]]`, with suggestions while typing. Renaming a page updates every link to it.
+- **Graph** of all pages and links as a galaxy, with hover, drag and zoom.
+- **Search** (⌘K) across titles and content of all pages.
+- **Tables** like in Notion: add rows and columns with a click.
+- **Light and dark mode**.
+- **Command line** `heft-kern` with JSON output (`liste`, `suche`, `verweise`, `graph`, `gliederung`), so scripts and AI assistants can find their way around the vault.
 
-| `/`-Menü | Suche |
+| `/` menu | Search |
 |---|---|
-| ![Slash-Menü](bilder/slash.png) | ![Suche](bilder/suche.png) |
+| ![Slash menu](bilder/slash.png) | ![Search](bilder/suche.png) |
 
-![Graph der Seiten als Galaxie](bilder/graph.png)
+![Graph of pages as a galaxy](bilder/graph.png)
 
-## Aufbau
+The interface is currently in German only.
 
-- `app/quelle/`: SwiftUI- und AppKit-Oberfläche.
-- `app/kern/`: Rust-Kern `heft-kern`. Liest den Tresor, setzt Seiten mit Typst, schreibt PDFs und liest `.docx`-Vorlagen.
-- `app/beispiel/`: Beispielseite und Beispiel-Formatvorlage.
+## Structure
 
-## Bauen
+- `app/quelle/`: SwiftUI and AppKit interface.
+- `app/kern/`: Rust core `heft-kern`. Reads the vault, typesets pages with Typst, writes PDFs and reads `.docx` templates.
+- `app/beispiel/`: example page and example format template.
 
-Voraussetzungen: macOS 26 auf Apple Silicon, die Command Line Tools mit dem macOS-26.5-SDK und [Rust](https://rustup.rs). Xcode ist nicht nötig.
+## Building
+
+Requirements: macOS 26 on Apple Silicon, the Command Line Tools with the macOS 26.5 SDK, and [Rust](https://rustup.rs). Xcode is not needed.
 
 ```sh
 cd app
-HEFT_NICHT_INSTALLIEREN=1 zsh bauen.sh   # baut app/Heft.app
+HEFT_NICHT_INSTALLIEREN=1 zsh bauen.sh   # builds app/Heft.app
 open Heft.app
 ```
 
-Ohne `HEFT_NICHT_INSTALLIEREN=1` kopiert `bauen.sh` die App zusätzlich nach `/Applications`.
+Without `HEFT_NICHT_INSTALLIEREN=1`, `bauen.sh` also copies the app to `/Applications`.
 
-Der Tresor ist am Anfang `~/Heft`. Wechseln geht über Ablage > Ordner wählen… (⌘⇧O).
+The vault starts at `~/Heft`. Switch it via Ablage > Ordner wählen… (⌘⇧O).
 
 ## Tests
 
-Die App hat Testmodi, die ohne sichtbares Fenster in einem Wegwerf-Ordner laufen und Bilder schreiben:
+The app has test modes that run without a visible window in a throwaway folder and write screenshots:
 
 ```sh
 V=$(mktemp -d); HEFT_TEST=slash HEFT_ROOT=$V HEFT_OUT=$V app/Heft.app/Contents/MacOS/heft
 ```
 
-Weitere Modi sind zum Beispiel `sichern`, `suche`, `tabelle`, `verweise`, `graph` und `vorlage`. Den Rust-Kern testest du mit `cd app/kern && cargo test`.
+Other modes include `sichern`, `suche`, `tabelle`, `verweise`, `graph` and `vorlage`. Test the Rust core with `cd app/kern && cargo test`.
 
-## Stand
+## Status
 
-Heft ist ein Projekt in Arbeit. Bekannte Lücken: noch kein `.docx`-Export, nur macOS, nur Deutsch.
+Heft is a work in progress. Known gaps: no `.docx` export yet, macOS only, German UI only.
 
-## Lizenz
+## License
 
-MIT, siehe [LICENSE](LICENSE). Jeder darf den Code nutzen, ändern und weitergeben.
+MIT, see [LICENSE](LICENSE). Anyone may use, modify and share the code.
