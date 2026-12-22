@@ -112,7 +112,6 @@ struct Zeile: View {
 struct Werkzeugleiste: View {
     @ObservedObject var m: Heft
     @ObservedObject var ui = UI.s
-    @Namespace private var kapsel
 
     var body: some View {
         HStack(spacing: 10) {
@@ -128,12 +127,7 @@ struct Werkzeugleiste: View {
             Spacer()
             GlassEffectContainer(spacing: 10) {
                 HStack(spacing: 10) {
-                    HStack(spacing: 2) {
-                        segment(T("Schreiben", "Write"), nil, .schreiben)
-                        segment(T("Seiten", "Pages"), "doc.richtext", .seiten)
-                        segment("Graph", "point.3.connected.trianglepath.dotted", .graph)
-                    }
-                    .padding(3).glassEffect(.clear, in: Capsule()).tiefe(Capsule())
+                    Umschalter(m: m)
                     rund("magnifyingglass") { Suche.zeige(delegate) }
                         .opacity(ui.sucheOffen ? 0 : 1).animation(Bewegung.ueber, value: ui.sucheOffen)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ui.lupe = $0 }
@@ -165,17 +159,102 @@ struct Werkzeugleiste: View {
             .foregroundColor(Farbe.g()).frame(width: ruht ? 106 : 34, height: 32).background(Capsule().fill(Farbe.t()))
         }.buttonStyle(Druck()).disabled(m.seite == nil).opacity(m.seite == nil ? 0.4 : 1).schuettel(m.fehlerN)
     }
+}
 
+/// Schreiben / Seiten / Graph als Schieber: die ganze Leiste nimmt Klicks an, die Kapsel lässt sich ziehen und rastet beim Loslassen ein.
+struct Umschalter: View {
+    @ObservedObject var m: Heft
+    @State private var rahmen: [Modus: CGRect] = [:]
+    @State private var zug: CGFloat?   // Mitte der Kapsel, solange die Maus gedrückt ist
+
+    private var ziel: Modus { zug.flatMap { Schieber.naechster($0, rahmen) } ?? m.modus }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            segment(T("Schreiben", "Write"), nil, .schreiben)
+            segment(T("Seiten", "Pages"), "doc.richtext", .seiten)
+            segment("Graph", "point.3.connected.trianglepath.dotted", .graph)
+        }
+        .padding(3)
+        .background(alignment: .leading) {
+            if let r = rahmen[ziel] {
+                Capsule().fill(Farbe.t(zug == nil ? 0.16 : 0.22)).frame(width: r.width, height: 26).offset(x: (zug ?? r.midX) - r.width / 2)
+            }
+        }
+        .coordinateSpace(.named("umschalter"))
+        .glassEffect(.clear, in: Capsule()).tiefe(Capsule())
+        .overlay {
+            SchieberFlaeche(rahmen: rahmen, modus: m.modus) { x in
+                withAnimation(zug == nil ? Bewegung.gleit : .interactiveSpring(duration: 0.12)) { zug = x }
+            } los: { neu in
+                withAnimation(Bewegung.gleit) { zug = nil; m.modus = neu }
+            }.padding(.horizontal, -Schieber.rand).padding(.vertical, -8)
+        }
+    }
+
+    // Der Knopf bleibt für VoiceOver, die Maus nimmt der Schieber darüber. Breite immer wie halbfett, damit beim Wechsel nichts rückt.
     private func segment(_ t: String, _ symbol: String?, _ modus: Modus) -> some View {
         Button { withAnimation(Bewegung.gleit) { m.modus = modus } } label: {
             HStack(spacing: 6) {
                 if let symbol { Image(systemName: symbol).font(.system(size: 12)) }
-                Text(t).font(.system(size: 12.5, weight: m.modus == modus ? .semibold : .regular))
+                Text(t).font(.system(size: 12.5, weight: .semibold)).hidden()
+                    .overlay { Text(t).font(.system(size: 12.5, weight: ziel == modus ? .semibold : .regular)).fixedSize() }
             }
             .padding(.horizontal, 12).frame(height: 26)
-            .foregroundColor(m.modus == modus ? Farbe.t() : Farbe.t(0.6))
-            .background { if m.modus == modus { Capsule().fill(Farbe.t(0.16)).matchedGeometryEffect(id: "kapsel", in: kapsel) } }
+            .foregroundColor(ziel == modus ? Farbe.t() : Farbe.t(0.6))
         }.buttonStyle(Druck())
+        .accessibilityAddTraits(m.modus == modus ? .isSelected : [])
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("umschalter")) } action: { rahmen[modus] = $0 }
+    }
+}
+
+private struct SchieberFlaeche: NSViewRepresentable {
+    let rahmen: [Modus: CGRect], modus: Modus
+    let zieh: (CGFloat) -> Void, los: (Modus) -> Void
+    func makeNSView(context: Context) -> Schieber { Schieber() }
+    func updateNSView(_ v: Schieber, context: Context) { v.rahmen = rahmen; v.modus = modus; v.zieh = zieh; v.los = los }
+}
+
+/// AppKit statt DragGesture: oben liegt die Titelleiste, dort würde Ziehen sonst das Fenster bewegen.
+final class Schieber: NSView {
+    static let rand: CGFloat = 5   // Klickfläche ragt seitlich so weit über die Leiste
+    var rahmen: [Modus: CGRect] = [:], modus = Modus.schreiben
+    var zieh: (CGFloat) -> Void = { _ in }, los: (Modus) -> Void = { _ in }
+    private var mitte: CGFloat = 0, versatz: CGFloat = 0, zieht = false
+
+    static func naechster(_ x: CGFloat, _ r: [Modus: CGRect]) -> Modus? { r.min { abs($0.value.midX - x) < abs($1.value.midX - x) }?.key }
+    /// Feld unter der Maus, Lücken und Ränder zählen zum näheren Feld.
+    static func feld(_ x: CGFloat, _ r: [Modus: CGRect]) -> Modus? {
+        func abstand(_ f: CGRect) -> CGFloat { max(f.minX - x, x - f.maxX, 0) }
+        return r.min { abstand($0.value) < abstand($1.value) }?.key
+    }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    // Das allein reicht in der Titelleiste nicht: das Fenster steht fest, solange die Maus über dem Schieber ist oder zieht.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+    override func mouseEntered(with e: NSEvent) { window?.isMovable = false }
+    override func mouseExited(with e: NSEvent) { if !zieht { window?.isMovable = true } }
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }   // sonst geht der erste Klick aus einer anderen App verloren
+    private func x(_ e: NSEvent) -> CGFloat { convert(e.locationInWindow, from: nil).x - Self.rand }
+
+    override func mouseDown(with e: NSEvent) {
+        guard let f = Self.feld(x(e), rahmen), let r = rahmen[f] else { return }
+        zieht = true; window?.isMovable = false
+        mitte = r.midX; versatz = mitte - x(e); zieh(mitte)
+    }
+    override func mouseDragged(with e: NSEvent) {
+        let m = rahmen.values.map(\.midX)
+        guard let a = m.min(), let b = m.max() else { return }
+        mitte = min(max(x(e) + versatz, a), b); zieh(mitte)
+    }
+    override func mouseUp(with e: NSEvent) {
+        guard zieht else { return }
+        zieht = false; window?.isMovable = !bounds.contains(convert(e.locationInWindow, from: nil))
+        los(Self.naechster(mitte, rahmen) ?? modus)
     }
 }
 

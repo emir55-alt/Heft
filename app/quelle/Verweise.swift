@@ -4,28 +4,35 @@ import AppKit
 
 enum Verweise {
     static let schluessel = NSAttributedString.Key("heftVerweis")
-    private static var namen: [(rel: String, falte: String)] = []
+    private static var namen: [Name] = []
 
-    static func falte(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).replacingOccurrences(of: "ß", with: "ss") }
+    nonisolated static func falte(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).replacingOccurrences(of: "ß", with: "ss") }
     static func ordnerVon(_ rel: String) -> String { rel.contains("/") ? String(rel[..<rel.lastIndex(of: "/")!]) : "" }
 
     private static var wurzelEcht = ("", "")   // realpath der Wurzel nur einmal, nicht pro Seite
-    static func rel(_ u: URL) -> String {
-        // realpath: /var und /private/var (Temp-Tresor) sollen gleich sein
-        func echt(_ u: URL) -> String { var b = [CChar](repeating: 0, count: Int(PATH_MAX)); return realpath(u.path, &b) != nil ? String(cString: b) : u.path }
-        if wurzelEcht.0 != Tresor.wurzel.path { wurzelEcht = (Tresor.wurzel.path, echt(Tresor.wurzel)) }
-        let w = wurzelEcht.1, p = String(echt(u).dropLast(u.pathExtension.isEmpty ? 0 : u.pathExtension.count + 1))
+    // realpath: /var und /private/var (Temp-Tresor) sollen gleich sein
+    nonisolated private static func echt(_ u: URL) -> String { var b = [CChar](repeating: 0, count: Int(PATH_MAX)); return realpath(u.path, &b) != nil ? String(cString: b) : u.path }
+    nonisolated private static func rel(_ u: URL, ab w: String) -> String {
+        let p = String(echt(u).dropLast(u.pathExtension.isEmpty ? 0 : u.pathExtension.count + 1))
         return p.hasPrefix(w + "/") ? String(p.dropFirst(w.count + 1)) : p
     }
+    static func rel(_ u: URL) -> String {
+        if wurzelEcht.0 != Tresor.wurzel.path { wurzelEcht = (Tresor.wurzel.path, echt(Tresor.wurzel)) }
+        return rel(u, ab: wurzelEcht.1)
+    }
 
-    /// Alle Seiten des Tresors (relativ, ohne .md). true, wenn sich die Menge geändert hat.
-    @discardableResult
-    static func laden(_ baum: [Knoten]) -> Bool {
-        var o: [(String, String)] = []
-        func lauf(_ ks: [Knoten]) { for k in ks { if k.ordner { lauf(k.kinder) } else if !k.code { let r = rel(k.url); o.append((r, falte(r))) } } }
+    typealias Name = (rel: String, falte: String)
+    /// Alle Seiten des Tresors (relativ, ohne .md), sortiert. Läuft auch im Hintergrund.
+    nonisolated static func liste(_ baum: [Knoten], _ wurzel: URL) -> [Name] {
+        let w = echt(wurzel)
+        var o: [Name] = []
+        func lauf(_ ks: [Knoten]) { for k in ks { if k.ordner { lauf(k.kinder) } else if !k.code { let r = rel(k.url, ab: w); o.append((r, falte(r))) } } }
         lauf(baum)
-        o.sort { $0.0 < $1.0 }
-        let neu = o.map { (rel: $0.0, falte: $0.1) }
+        return o.sorted { $0.rel < $1.rel }
+    }
+
+    /// true, wenn sich die Menge geändert hat.
+    static func setze(_ neu: [Name]) -> Bool {
         defer { namen = neu }
         return neu.map(\.rel) != namen.map(\.rel)
     }

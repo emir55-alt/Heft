@@ -88,7 +88,31 @@ struct Tab {
     static func reserviert(_ zeilen: Int) -> CGFloat { 4 + CGFloat(zeilen) * zeilenhoehe + 32 }
 }
 
-final class Zelle: NSTextField { var r = 0, s = 0 }
+/// Linien und Kopfgrund als Vektorebenen: Gezeichnetes ließe AppKit beim Rollen in jedem Bild neu malen (je Tabelle 2 ms).
+final class Raster: NSView {
+    let innen = CALayer(), kopf = CALayer(), linien = CAShapeLayer(), rahmen = CALayer()
+    override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
+    override func hitTest(_ p: NSPoint) -> NSView? { nil }
+    override func updateLayer() {
+        guard let l = layer else { return }
+        if innen.superlayer == nil {
+            innen.masksToBounds = true; innen.cornerRadius = 6; linien.fillColor = nil; linien.lineWidth = 1
+            innen.addSublayer(kopf); innen.addSublayer(linien); l.addSublayer(innen); l.addSublayer(rahmen)
+            rahmen.cornerRadius = 6.5; rahmen.borderWidth = 1
+        }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        linien.contentsScale = window?.backingScaleFactor ?? 2
+        (superview as? TabellenAnsicht)?.setzeRaster(self)
+        CATransaction.commit()
+    }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
+}
+
+final class Zelle: NSTextField {
+    var r = 0, s = 0
+    override func didAddSubview(_ v: NSView) { super.didAddSubview(v); v.clipsToBounds = true }   // das innere Etikett, siehe Raster
+}
 
 final class Plus: NSView {
     var aktion: () -> Void = {}
@@ -145,6 +169,7 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
     var hinweis: Hinweis?
     var fokusNach: (Int, Int)?
     let rechts = Plus(), unten = Plus()
+    private let raster = Raster()
     static let schrift = NSFont.systemFont(ofSize: Hervorhebung.breite)
     static let fett = NSFont.systemFont(ofSize: Hervorhebung.breite, weight: .semibold)
 
@@ -158,6 +183,8 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
         self.tv = tv
         super.init(frame: .zero)
         wantsLayer = true
+        raster.wantsLayer = true; raster.clipsToBounds = true
+        addSubview(raster)
         for p in [rechts, unten] { addSubview(p); p.alphaValue = 0 }
         rechts.aktion = { [weak self] in if let s = self { s.spalteEinfuegen(s.tab.spalten) } }
         unten.aktion = { [weak self] in if let s = self { s.zeileEinfuegen(s.tab.zeilen.count) } }
@@ -219,30 +246,29 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
         rechts.frame = NSRect(x: tabellenbreite + 4, y: 0, width: 18, height: tabellenhoehe)
         unten.frame = NSRect(x: 0, y: tabellenhoehe + 4, width: tabellenbreite, height: 18)
         setzeRahmen()
-        needsDisplay = true
+        raster.needsDisplay = true
     }
 
     /// Die Textlage ändert sich auch nach der Gestaltung noch (TextKit schätzt Höhen), deshalb wird das auch bei jedem Layout/Zeichnen nachgeführt.
     func setzeRahmen() {
         guard let tv, !felder.isEmpty, NSMaxRange(bereich) <= (tv.string as NSString).length, let z = tv.rect(NSRange(location: bereich.location, length: 1)) else { return }
         let f = NSRect(x: tv.textContainerOrigin.x + tv.textContainer!.lineFragmentPadding, y: z.minY - Tab.reserviert(felder.count) + 4, width: tabellenbreite + 26, height: tabellenhoehe + 26)
-        if abs(f.minY - frame.minY) > 0.5 || abs(f.minX - frame.minX) > 0.5 || abs(f.width - frame.width) > 0.5 || abs(f.height - frame.height) > 0.5 { frame = f }
+        if abs(f.minY - frame.minY) > 0.5 || abs(f.minX - frame.minX) > 0.5 || abs(f.width - frame.width) > 0.5 || abs(f.height - frame.height) > 0.5 { frame = f; raster.frame = bounds }
     }
 
-    override func draw(_ r: NSRect) {
+    func setzeRaster(_ r: Raster) {
         guard !felder.isEmpty else { return }
         let w = tabellenbreite, h = tabellenhoehe
-        let rahmen = NSBezierPath(roundedRect: NSRect(x: 0.5, y: 0.5, width: w - 1, height: h - 1), xRadius: 6, yRadius: 6)
-        NSGraphicsContext.saveGraphicsState()
-        rahmen.addClip()
-        if tab.kopf { Farbe.nt(0.06).setFill(); NSRect(x: 0, y: 0, width: w, height: Tab.zeilenhoehe).fill() }
-        let l = NSBezierPath()
-        for r in 1..<max(1, felder.count) { l.move(to: NSPoint(x: 0, y: CGFloat(r) * Tab.zeilenhoehe)); l.line(to: NSPoint(x: w, y: CGFloat(r) * Tab.zeilenhoehe)) }
+        r.rahmen.frame = NSRect(x: 0, y: 0, width: w, height: h); r.rahmen.borderColor = Farbe.cg(Farbe.nt(0.14))
+        r.innen.frame = NSRect(x: 0.5, y: 0.5, width: max(0, w - 1), height: max(0, h - 1))
+        r.innen.bounds.origin = CGPoint(x: 0.5, y: 0.5)   // innen gelten dieselben Koordinaten wie außen
+        r.kopf.frame = NSRect(x: 0, y: 0, width: w, height: Tab.zeilenhoehe)
+        r.kopf.backgroundColor = Farbe.cg(Farbe.nt(0.06)); r.kopf.isHidden = !tab.kopf
+        let l = CGMutablePath()
+        for r in 1..<max(1, felder.count) { l.move(to: CGPoint(x: 0, y: CGFloat(r) * Tab.zeilenhoehe)); l.addLine(to: CGPoint(x: w, y: CGFloat(r) * Tab.zeilenhoehe)) }
         var x: CGFloat = 0
-        for b in breiten.dropLast() { x += b; l.move(to: NSPoint(x: x, y: 0)); l.line(to: NSPoint(x: x, y: h)) }
-        l.lineWidth = 1; Farbe.nt(0.14).setStroke(); l.stroke()
-        NSGraphicsContext.restoreGraphicsState()
-        rahmen.lineWidth = 1; Farbe.nt(0.14).setStroke(); rahmen.stroke()
+        for b in breiten.dropLast() { x += b; l.move(to: CGPoint(x: x, y: 0)); l.addLine(to: CGPoint(x: x, y: h)) }
+        r.linien.path = l; r.linien.strokeColor = Farbe.cg(Farbe.nt(0.14))
     }
 
     // MARK: Maus

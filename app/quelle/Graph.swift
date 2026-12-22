@@ -20,12 +20,12 @@ final class GraphModell: ObservableObject {
     private(set) var alpha = 0.0
     private var alphaZiel = 0.0
     private var fallStart = 0.0
-    private(set) var zeitgeber: Timer?
+    private let antrieb = Antrieb()
     private(set) var ticks = 0
     var onClick: (String) -> Void = { _ in }
     static let fallDauer = 0.6
 
-    var laeuft: Bool { zeitgeber != nil }
+    var laeuft: Bool { antrieb.laeuft }
 
     // Galaxie dreht sich langsam um die Mitte; bei Hover/Ziehen bremst sie weich ab. Läuft nur, solange die Ansicht sichtbar ist (TimelineView).
     private(set) var drehung = 0.0
@@ -141,10 +141,10 @@ final class GraphModell: ObservableObject {
         zoom += (z - zoom) * t; px += (tx - px) * t; py += (ty - py) * t
     }
 
-    private func kameraFern() -> Bool {
+    private func kameraFern(_ anteil: Double) -> Bool {
         guard !kameraFrei, !knoten.isEmpty else { return false }
         let (z, x, y) = (zoom, px, py)
-        fitte(0.2)
+        fitte(anteil)
         let fern = abs(zoom - z) > 0.0005 || abs(px - x) > 0.05 || abs(py - y) > 0.05
         return fern
     }
@@ -167,26 +167,26 @@ final class GraphModell: ObservableObject {
     // MARK: Zeitgeber
 
     func wecke() {
-        guard zeitgeber == nil, !Bewegung.still else { return }
-        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.takt() } }
-        RunLoop.main.add(t, forMode: .common)
-        zeitgeber = t
+        guard !Bewegung.still else { return }
+        antrieb.los { [weak self] dt in self?.takt(dt) ?? false }
     }
 
-    private func takt() {
+    /// Neu gezeichnet wird ohnehin je Bild (TimelineView), `tick` braucht nur das stehende Bild bei reduzierter Bewegung.
+    private func takt(_ dt: Double) -> Bool {
         var bewegt = false
         if alpha > 0.004 || alphaZiel > 0 {
-            for _ in 0..<3 { schritt() }
+            for _ in 0..<min(max(Int((dt * 240).rounded()), 1), 8) { schritt() }   // nach Zeit, nicht nach Bildern: 60 und 120 Hz gleich schnell
             bewegt = true
         }
         if CACurrentMediaTime() - fallStart < 0.9 { bewegt = true }
-        if kameraFern() { bewegt = true }
+        if kameraFern(1 - pow(0.8, dt * 60)) { bewegt = true }
+        let blende = 1 - pow(0.72, dt * 60)
         for i in knoten.indices where abs(knoten[i].licht - knoten[i].ziel) > 0.004 {
-            knoten[i].licht += (knoten[i].ziel - knoten[i].licht) * 0.28; bewegt = true
+            knoten[i].licht += (knoten[i].ziel - knoten[i].licht) * blende; bewegt = true
         }
         for i in knoten.indices where knoten[i].licht != knoten[i].ziel && abs(knoten[i].licht - knoten[i].ziel) <= 0.004 { knoten[i].licht = knoten[i].ziel }
-        tick += 1; ticks += 1
-        if !bewegt { zeitgeber?.invalidate(); zeitgeber = nil }
+        ticks += 1
+        return bewegt
     }
 
     // MARK: Eingaben
@@ -216,12 +216,12 @@ final class GraphModell: ObservableObject {
     }
     func ziehenEnde() { if let i = gezogen { knoten[i].fix = false }; gezogen = nil; alphaZiel = 0; if Bewegung.still { for _ in 0..<200 { schritt() }; tick += 1 } else { wecke() } }
 
-    func schiebe(_ dx: Double, _ dy: Double) { kameraFrei = true; px += dx; py += dy; tick += 1 }
+    func schiebe(_ dx: Double, _ dy: Double) { kameraFrei = true; px += dx; py += dy; if Bewegung.still { tick += 1 } }
     func zoome(_ faktor: Double, um p: CGPoint) {
         kameraFrei = true
         let z = min(max(zoom * faktor, 0.1), 8), f = z / zoom
         let cx = p.x - groesse.width / 2, cy = p.y - groesse.height / 2
-        px = cx - (cx - px) * f; py = cy - (cy - py) * f; zoom = z; tick += 1
+        px = cx - (cx - px) * f; py = cy - (cy - py) * f; zoom = z; if Bewegung.still { tick += 1 }
     }
     func klick(_ i: Int) { onClick(knoten[i].id) }
 }
@@ -232,8 +232,8 @@ struct GraphAnsicht: View {
     @ObservedObject var ui = UI.s
 
     var body: some View {
-        // 30 Bilder/s nur solange der Graph offen ist: Drehen, Funkeln, Lichtpulse. Reduzierte Bewegung = stehendes Bild.
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: Bewegung.still)) { tl in
+        // Volle Bildrate, nur solange der Graph offen ist: Drehen, Funkeln, Lichtpulse. Reduzierte Bewegung = stehendes Bild.
+        TimelineView(.animation(paused: Bewegung.still)) { tl in
             Canvas { c, size in
                 _ = g.tick
                 let t = tl.date.timeIntervalSinceReferenceDate
@@ -250,6 +250,8 @@ struct GraphAnsicht: View {
 
     private func zeichne(_ c: inout GraphicsContext, _ size: CGSize, _ t: Double) {
         let dunkel = !ui.hell
+        // Feste Farbe statt Farbe.t: dynamische NSColors löst SwiftUI bei jedem Strich neu auf (waren 95 % der Zeichenzeit)
+        func f(_ a: Double) -> Color { Color(white: dunkel ? 1 : 0, opacity: a) }
         let glut = c.resolve(Image(nsImage: dunkel ? Galaxie.glutHell : Galaxie.glutDunkel))
         let blau = dunkel ? c.resolve(Image(nsImage: Galaxie.glutBlau)) : glut
         let warm = dunkel ? c.resolve(Image(nsImage: Galaxie.glutWarm)) : glut
@@ -275,12 +277,12 @@ struct GraphAnsicht: View {
             let p = CGPoint(x: mitte.x + x * dc - y * ds, y: mitte.y + x * ds + y * dc)
             guard p.x > -4, p.y > -4, p.x < size.width + 4, p.y < size.height + 4 else { continue }
             let a = st.a * (0.55 + 0.45 * sin(t * st.f + st.phase))
-            c.fill(Path(ellipseIn: CGRect(x: p.x - st.r, y: p.y - st.r, width: 2 * st.r, height: 2 * st.r)), with: .color(Farbe.t(a)))
+            c.fill(Path(ellipseIn: CGRect(x: p.x - st.r, y: p.y - st.r, width: 2 * st.r, height: 2 * st.r)), with: .color(f(a)))
             if st.r > 1.0 { leuchte(p, st.r * 4, a * 0.25) }
             if st.r > 1.35 {   // helle Sterne: feines Kreuz
                 var k = Path(); k.move(to: CGPoint(x: p.x - st.r * 5, y: p.y)); k.addLine(to: CGPoint(x: p.x + st.r * 5, y: p.y))
                 k.move(to: CGPoint(x: p.x, y: p.y - st.r * 5)); k.addLine(to: CGPoint(x: p.x, y: p.y + st.r * 5))
-                c.stroke(k, with: .color(Farbe.t(a * 0.35)), lineWidth: 0.5)
+                c.stroke(k, with: .color(f(a * 0.35)), lineWidth: 0.5)
             }
         }
         guard !g.knoten.isEmpty else { return }
@@ -304,26 +306,22 @@ struct GraphAnsicht: View {
         if g.armZahl > 0 {
             var band = Path(), hell = Path()
             let teile = max(260, 1800 / g.armZahl)
+            let arme = Galaxie.arme(g.armZahl, teile), (cs, sn) = (cos(g.drehung), sin(g.drehung))
             let R = max(g.armRadius, ausdehnung * 1.75)   // Abstoßung schiebt Seiten über den Zielradius hinaus
             for a in 0..<g.armZahl {
-                let basis = 2 * Double.pi * Double(a) / Double(g.armZahl)
                 for j in 0..<teile {
-                    let n = a &* 10007 &+ j
-                    let u = Galaxie.hash(n), tt = 0.05 + 1.05 * u
-                    let r = R * (0.14 + 0.86 * tt), w = basis + 2.4 * tt
-                    let quer = R * 0.22 * (0.3 + tt) * (Galaxie.hash(n &+ 77) + Galaxie.hash(n &+ 91) - 1)
-                    let q = g.bildschirm(cos(w) * r - sin(w) * quer, sin(w) * r + cos(w) * quer)
-                    let sw = Galaxie.hash(n &+ 5)
+                    let k = arme[a * teile + j], tt = k.tt, sw = k.sw
+                    let q = CGPoint(x: z0.x + (k.x * cs - k.y * sn) * R * zoom, y: z0.y + (k.x * sn + k.y * cs) * R * zoom)
                     if j % 9 == 0 {
                         wolke(sw < 0.55 ? blau : violett, q, R * (0.10 + 0.12 * sw) * zoom * sichtbar, (0.11 - 0.06 * tt) * sichtbar)
                     }
-                    let rr = (0.3 + 0.7 * Galaxie.hash(n &+ 13) * Galaxie.hash(n &+ 14)) * sichtbar
+                    let rr = k.rr * sichtbar
                     let el = CGRect(x: q.x - rr, y: q.y - rr, width: 2 * rr, height: 2 * rr)
                     if sw > 0.93 { hell.addEllipse(in: el.insetBy(dx: -0.3, dy: -0.3)) } else { band.addEllipse(in: el) }
                 }
             }
-            c.fill(band, with: .color(Farbe.t(0.38 * sichtbar)))
-            c.fill(hell, with: .color(Farbe.t(0.8 * sichtbar)))
+            c.fill(band, with: .color(f(0.38 * sichtbar)))
+            c.fill(hell, with: .color(f(0.8 * sichtbar)))
         }
 
         // Nebel und Sternenstaub entlang der Arme: jeder Stern trägt eine Wolke und einen Schwarm winziger Sterne
@@ -341,7 +339,7 @@ struct GraphAnsicht: View {
                 staub.addEllipse(in: CGRect(x: q.x - r, y: q.y - r, width: 2 * r, height: 2 * r))
             }
         }
-        c.fill(staub, with: .color(Farbe.t(0.45 * sichtbar)))
+        c.fill(staub, with: .color(f(0.45 * sichtbar)))
         var gruppen: [String: [Int]] = [:]
         for (i, k) in g.knoten.enumerated() { gruppen[k.ordner, default: []].append(i) }
         for (_, ids) in gruppen where ids.count >= 3 {
@@ -358,9 +356,9 @@ struct GraphAnsicht: View {
             let heiss = g.hover == a || g.hover == b
             if heiss { hell.move(to: punkt(a)); hell.addLine(to: punkt(b)) } else { faeden.move(to: punkt(a)); faeden.addLine(to: punkt(b)) }
         }
-        c.stroke(faeden, with: .color(Farbe.t((gedimmt ? 0.04 : 0.13) * sichtbar)), lineWidth: 0.8)
+        c.stroke(faeden, with: .color(f((gedimmt ? 0.04 : 0.13) * sichtbar)), lineWidth: 0.8)
         if let h = g.hover {
-            c.stroke(hell, with: .color(Farbe.t(0.45)), lineWidth: 1.1)
+            c.stroke(hell, with: .color(f(0.45)), lineWidth: 1.1)
             for (a, b) in g.kanten where a == h || b == h {
                 let (von, nach) = (punkt(h), punkt(a == h ? b : a))
                 for versatz in [0.0, 0.5] {
@@ -382,7 +380,7 @@ struct GraphAnsicht: View {
             leuchte(p, hof, a * (dunkel ? 0.55 : 0.25))
             if g.hover == i { leuchte(p, hof * 2.2, 0.35) }
             let kern = r * 0.62
-            c.fill(Path(ellipseIn: CGRect(x: p.x - kern, y: p.y - kern, width: 2 * kern, height: 2 * kern)), with: .color(Farbe.t(min(a * 1.1, 1))))
+            c.fill(Path(ellipseIn: CGRect(x: p.x - kern, y: p.y - kern, width: 2 * kern, height: 2 * kern)), with: .color(f(min(a * 1.1, 1))))
         }
 
         // Namen: beim Hover die Nachbarschaft, sonst blenden sie mit dem Zoom ein (große Sterne früher)
@@ -393,13 +391,25 @@ struct GraphAnsicht: View {
             let a = (nah ? 1 : (g.hover == nil ? z : 0)) * k.licht * sichtbar
             guard a > 0.02 else { continue }
             let p = punkt(i), r = g.radius(k) * sz
-            c.draw(Text(k.titel).font(.system(size: 11.5, weight: g.hover == i ? .semibold : .regular)).foregroundColor(Farbe.t(0.85 * a)), at: CGPoint(x: p.x, y: p.y + r + 4), anchor: .top)
+            c.draw(Text(k.titel).font(.system(size: 11.5, weight: g.hover == i ? .semibold : .regular)).foregroundColor(f(0.85 * a)), at: CGPoint(x: p.x, y: p.y + r + 4), anchor: .top)
         }
     }
 }
 
 /// Bausteine der Galaxie: weicher Lichthof als Bild (einmal erzeugt) und ein fester Sternenhimmel.
 enum Galaxie {
+    /// Sternenstaub der Arme in Einheiten des Armradius; hängt nur an Armzahl und Dichte, also einmal rechnen statt je Bild.
+    struct Korn { let x, y, tt, sw, rr: Double }
+    private static var armeCache: (zahl: Int, teile: Int, k: [Korn]) = (0, 0, [])
+    static func arme(_ zahl: Int, _ teile: Int) -> [Korn] {
+        if armeCache.zahl == zahl, armeCache.teile == teile { return armeCache.k }
+        let k = (0..<zahl).flatMap { a in (0..<teile).map { j in
+            let n = a &* 10007 &+ j, tt = 0.05 + 1.05 * hash(n), r = 0.14 + 0.86 * tt, w = 2 * Double.pi * Double(a) / Double(zahl) + 2.4 * tt
+            let quer = 0.22 * (0.3 + tt) * (hash(n &+ 77) + hash(n &+ 91) - 1)
+            return Korn(x: cos(w) * r - sin(w) * quer, y: sin(w) * r + cos(w) * quer, tt: tt, sw: hash(n &+ 5), rr: 0.3 + 0.7 * hash(n &+ 13) * hash(n &+ 14))
+        } }
+        armeCache = (zahl, teile, k); return k
+    }
     struct Stern { let x, y, r, a, f, phase, tiefe: Double }
     static func glut(_ farbe: NSColor) -> NSImage {
         NSImage(size: NSSize(width: 128, height: 128), flipped: false) { r in

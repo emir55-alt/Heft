@@ -10,7 +10,7 @@ A="$APP/Contents"
 (cd kern && PATH="$HOME/.cargo/bin:$PATH" cargo build --release)
 NEU=$(mktemp -d)
 trap 'rm -rf "$NEU"' EXIT
-swiftc -O -swift-version 5 -default-isolation MainActor -sdk "$SDK" -target arm64-apple-macos26.0 quelle/*.swift -o "$NEU/heft"
+swiftc -O -wmo -num-threads 8 -swift-version 5 -default-isolation MainActor -sdk "$SDK" -target arm64-apple-macos26.0 quelle/*.swift -o "$NEU/heft"
 mkdir -p "$A/MacOS" "$A/Resources"
 mv -f "$NEU/heft" "$A/MacOS/heft"
 cp kern/target/release/heft-kern "$NEU/heft-kern" && mv -f "$NEU/heft-kern" "$A/MacOS/heft-kern"

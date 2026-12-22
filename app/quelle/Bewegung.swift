@@ -45,11 +45,49 @@ enum Bewegung {
     /// Taktet `schritt(t)` (Sekunden seit Start) bis `dauer`; `fertig` danach. Kein Zeitgeber in Ruhe.
     static func takte(_ dauer: Double, _ schritt: @escaping (Double) -> Void, fertig: @escaping () -> Void = {}) {
         let start = CACurrentMediaTime()
-        let t = Timer(timeInterval: 1.0 / 120, repeats: true) { t in MainActor.assumeIsolated {
-            let s = CACurrentMediaTime() - start
-            if s >= dauer { t.invalidate(); schritt(dauer); fertig() } else { schritt(s) }
-        } }
-        RunLoop.main.add(t, forMode: .common)
+        _ = Bildtakt { jetzt in
+            let s = max(0, jetzt - start)
+            if s >= dauer { schritt(dauer); fertig(); return false }
+            schritt(s); return true
+        }
+    }
+}
+
+/// Ruft `tun(Zeit des nächsten Bildes)` genau einmal je Bild des Bildschirms auf (120 Hz bei ProMotion), bis es false liefert.
+/// Am Bildschirm statt am Fenster: ein verdecktes Fenster hielte den Takt an und `fertig` käme nie.
+final class Bildtakt: NSObject {
+    private var link: CADisplayLink?, ersatz: Timer?
+    private let tun: (Double) -> Bool
+    init(_ tun: @escaping (Double) -> Bool) {
+        self.tun = tun
+        super.init()
+        if let s = NSApp.keyWindow?.screen ?? NSScreen.main {
+            let l = s.displayLink(target: self, selector: #selector(bild(_:)))   // hält self bis invalidate()
+            l.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+            l.add(to: .main, forMode: .common); link = l
+        } else {   // kein Bildschirm da
+            let t = Timer(timeInterval: 1.0 / 120, repeats: true) { _ in MainActor.assumeIsolated { self.schritt(CACurrentMediaTime()) } }
+            RunLoop.main.add(t, forMode: .common); ersatz = t
+        }
+    }
+    @objc private func bild(_ l: CADisplayLink) { schritt(l.targetTimestamp) }
+    private func schritt(_ t: Double) { if !tun(t) { stopp() } }
+    func stopp() { link?.invalidate(); link = nil; ersatz?.invalidate(); ersatz = nil }
+}
+
+/// Ruft `schritt(dt)` je Bild, bis er false liefert.
+final class Antrieb {
+    private var t: Bildtakt?, zuletzt = 0.0
+    var laeuft: Bool { t != nil }
+    func los(_ schritt: @escaping (Double) -> Bool) {
+        guard t == nil || CACurrentMediaTime() - zuletzt > 0.5 else { return }   // Bildschirm abgezogen: Takt ist tot, neu starten
+        t?.stopp(); zuletzt = CACurrentMediaTime()
+        t = Bildtakt { [weak self] j in
+            guard let self else { return false }
+            let dt = min(max(j - self.zuletzt, 0), 0.05); self.zuletzt = j
+            if schritt(dt) { return true }
+            self.t = nil; return false
+        }
     }
 }
 
@@ -80,8 +118,24 @@ enum Wipe {
 
     static func schnappschuss(_ win: NSWindow) -> CGImage? {
         guard let cv = win.contentView, let rep = cv.bitmapImageRepForCachingDisplay(in: cv.bounds) else { return nil }
+        // Schatten rechnet cacheDisplay auf der CPU (Fenster in voller Größe: 0,6 bis 1 s Stillstand). Werte stehen vor dem nächsten Bild wieder, sichtbar ändert sich nichts.
+        var schatten: [(CALayer, Float)] = [], filter: [(CALayer, [Any]?)] = [], symbole: [CALayer] = []
+        func aus(_ l: CALayer) {
+            if l.shadowOpacity > 0 { schatten.append((l, l.shadowOpacity)); l.shadowOpacity = 0 }
+            if l.filters?.isEmpty == false { filter.append((l, l.filters)); l.filters = nil }
+            // SwiftUI färbt jedes Symbol über eine Zwischenebene, unbeschnitten so groß wie das Fenster: 56 kleine Symbole kosteten 0,7 s
+            if !l.masksToBounds, String(describing: type(of: l)) == "ImageLayer" { symbole.append(l); l.masksToBounds = true }
+            l.sublayers?.forEach(aus)
+        }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        if let l = cv.layer { aus(l) }
         cv.cacheDisplay(in: cv.bounds, to: rep)
-        guard let cg = rep.cgImage, let c = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue) else { return rep.cgImage }
+        for (l, o) in schatten { l.shadowOpacity = o }
+        for (l, f) in filter { l.filters = f }
+        for l in symbole { l.masksToBounds = false }
+        CATransaction.commit()
+        guard let cg = rep.cgImage, let c = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0, space: cg.colorSpace ?? CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)   // Farbraum des Fensters: jeder andere kostet zweimal Umrechnen (0,1 s)
+              else { return rep.cgImage }
         c.setFillColor(Farbe.cg(Farbe.grund)); c.fill(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
         c.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
         return c.makeImage()
@@ -193,7 +247,7 @@ struct Skelett: View {
     var seite = false
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { tl in
+        TimelineView(.animation(paused: still)) { tl in
             let t = still ? 0.3 : tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
             GeometryReader { g in
                 VStack(alignment: .leading, spacing: seite ? 12 : 10) {

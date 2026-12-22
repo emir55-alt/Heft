@@ -53,7 +53,9 @@ final class Textansicht: NSTextView {
         let b = s.width - 2 * rand - 10
         if s.width > 200, abs(Bilder.breite - b) > 0.5 { Bilder.breite = b; DispatchQueue.main.async { self.neuGestalten?() } }
         if !tabellenAnsichten.isEmpty { ordneTabellen() }
-        kopfansicht?.frame = NSRect(x: rand + 5, y: 36, width: max(100, s.width - 2 * rand - 10), height: Self.kopfhoehe)
+        // Beim Rollen ändert sich ständig die geschätzte Höhe: SwiftUI nur bei echter Änderung neu setzen lassen
+        let k = NSRect(x: rand + 5, y: 36, width: max(100, s.width - 2 * rand - 10), height: Self.kopfhoehe)
+        if let a = kopfansicht, a.frame != k { a.frame = k }
     }
 
     func rect(_ r: NSRange) -> NSRect? {
@@ -134,6 +136,8 @@ struct Editor: NSViewRepresentable {
     @ObservedObject var m: Heft
 
     func makeCoordinator() -> Koordinator { Koordinator(m) }
+    /// Nimmt immer den ganzen Platz. Ohne das misst SwiftUI den Editor per Auto Layout, beim Rollen in jedem Bild.
+    func sizeThatFits(_ p: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? { p.replacingUnspecifiedDimensions(by: .zero) }
 
     func makeNSView(context: Context) -> NSScrollView {
         let cs = NSTextContentStorage(), lm = NSTextLayoutManager()
@@ -158,6 +162,7 @@ struct Editor: NSViewRepresentable {
         tv.neuGestalten = { [weak c = context.coordinator] in c?.gestalten() }
         let kopf = NSHostingView(rootView: Eigenschaftenzeile(m: m))
         kopf.autoresizingMask = []
+        kopf.safeAreaRegions = []; kopf.sizingOptions = []   // sonst setzt jeder Rollschritt über den Randabstand das ganze Fenster neu
         tv.addSubview(kopf); tv.kopfansicht = kopf
         context.coordinator.ansicht = tv
         context.coordinator.beobachteAenderungen(tv)
@@ -263,7 +268,7 @@ struct Editor: NSViewRepresentable {
         }
 
         func textDidChange(_ n: Notification) {
-            guard let tv = ansicht else { return }
+            guard let tv = ansicht, ladeId == m.ladeId else { return }   // Modell ist schon bei der nächsten Seite: sonst landet der alte Text in ihrer Datei
             Zeit.messe("gestalten") { if offen != nil || mehrere { aktualisieren() } }
             Zeit.messe("modell") { m.textGeaendert(tv.string) }
             Zeit.messe("slash") { Slash.pruefe(tv) }

@@ -2,7 +2,7 @@
 import Foundation
 import CoreServices
 
-struct Knoten: Identifiable, Hashable {
+nonisolated struct Knoten: Identifiable, Hashable, Sendable {
     let url: URL
     let ordner: Bool
     var kinder: [Knoten] = []
@@ -13,7 +13,7 @@ struct Knoten: Identifiable, Hashable {
     var seiten: Int { ordner ? kinder.reduce(0) { $0 + $1.seiten } : 1 }
 }
 
-enum Tresor {
+nonisolated enum Tresor {
     static var wurzel: URL {
         if let e = ProcessInfo.processInfo.environment["HEFT_ROOT"] { return URL(fileURLWithPath: e) }
         if ProcessInfo.processInfo.environment["HEFT_TEST"] != nil { return testWurzel }

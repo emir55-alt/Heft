@@ -49,7 +49,7 @@ final class Stapel: NSView {
     override func layout() {
         super.layout()
         let w = max(1, bounds.width - 2 * Self.rand), h = w * 297 / 210
-        for (i, v) in views.enumerated() { v.frame = NSRect(x: Self.rand, y: Self.rand + CGFloat(i) * (h + Self.rand), width: w, height: h) }
+        for (i, v) in views.enumerated() { v.frame = NSRect(x: Self.rand, y: Self.rand + CGFloat(i) * (h + Self.rand), width: w, height: h); v.layer?.shadowPath = CGPath(rect: v.bounds, transform: nil) }   // sonst rechnet der Bildschirm die Schattenform je Bild aus
         let gesamt = Self.rand + CGFloat(views.count) * (h + Self.rand)
         if abs(frame.height - gesamt) > 0.5 { setFrameSize(NSSize(width: frame.width, height: max(gesamt, superview?.bounds.height ?? 0))) }
     }

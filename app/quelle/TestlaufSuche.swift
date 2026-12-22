@@ -94,8 +94,36 @@ enum TestlaufSuche {
         await Suche.bestaetige()
         let r2 = t.findeText(a.fenster.contentView!)!.selectedRange()
         pruefe("Datei mit Kopf: Fundstelle stimmt", a.heft.seite?.lastPathComponent == "Zelle.md" && (tv.string as NSString).substring(with: r2).lowercased() == "kern")
+        await t.warte(1.5)   // Sichern läuft nach 1 s: der Text der vorigen Seite darf nie in der neuen Datei landen
+        pruefe("Schneller Wechsel: Datei behält ihren Text", (try? String(contentsOf: Tresor.wurzel.appendingPathComponent("Biologie/Zelle.md"), encoding: .utf8))?.contains("Der Kern steuert alles.") == true)
         Suche.zeige(a); Suche.schliesse()
         pruefe("Esc/Schließen", !Suche.offen)
+
+        // Umschalter, auch neben der Schrift. Das unsichtbare Fenster stellt mit sendEvent nichts zu, deshalb hitTest und direkter Aufruf
+        func schieber(_ v: NSView) -> Schieber? { (v as? Schieber) ?? v.subviews.lazy.compactMap(schieber).first }
+        await t.warte(0.6)
+        guard let f = a.fenster, let sch = schieber(f.contentView!), sch.rahmen.count == 3, let rs = sch.rahmen[.schreiben], let rm = sch.rahmen[.seiten], let rg = sch.rahmen[.graph] else { print("FEHLER kein Schieber"); exit(1) }
+        var getroffen: NSView?
+        func maus(_ typ: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) {
+            let p = sch.convert(NSPoint(x: x + Schieber.rand, y: y), to: nil)
+            let e = NSEvent.mouseEvent(with: typ, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: f.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            if typ == .leftMouseDown { getroffen = f.contentView!.hitTest(f.contentView!.superview!.convert(p, from: nil)) }
+            switch typ { case .leftMouseDown: getroffen?.mouseDown(with: e); case .leftMouseDragged: getroffen?.mouseDragged(with: e); default: getroffen?.mouseUp(with: e) }
+        }
+        let h = sch.bounds.height
+        for (name, x, y, soll) in [("Graph, rechter Rand", rg.maxX + 6, h / 2, Modus.graph), ("Schreiben, linker Rand", rs.minX - 6, h / 2, .schreiben), ("Seiten, oberhalb", rm.minX + 2, h - 2, .seiten), ("Graph, unterhalb", rg.minX + 1, 2, .graph), ("Lücke vor Seiten", rm.minX - 0.5, h / 2, .seiten)] {
+            maus(.leftMouseDown, x, y); maus(.leftMouseUp, x, y); await t.warte(0.5)
+            pruefe("Klick \(name)", a.heft.modus == soll)
+        }
+        maus(.leftMouseDown, rm.midX, h / 2)
+        for i in 1...10 { maus(.leftMouseDragged, rm.midX + (rg.midX - rm.midX + 40) * CGFloat(i) / 10, h / 2); await t.warte(0.016) }
+        pruefe("Ziehen: wechselt erst beim Loslassen", a.heft.modus == .seiten)
+        maus(.leftMouseUp, rg.midX + 40, h / 2); await t.warte(0.5)
+        pruefe("Ziehen nach Graph", a.heft.modus == .graph)
+        maus(.leftMouseDown, rg.midX, h / 2)
+        for i in 1...10 { maus(.leftMouseDragged, rg.midX + (rs.midX - rg.midX) * CGFloat(i) / 10, h / 2); await t.warte(0.016) }
+        maus(.leftMouseUp, rs.midX, h / 2); await t.warte(0.5)
+        pruefe("Ziehen nach Schreiben", a.heft.modus == .schreiben)
         print(ok ? "ALLES OK" : "FEHLGESCHLAGEN")
         exit(ok ? 0 : 1)
     }

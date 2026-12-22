@@ -11,6 +11,15 @@ struct Vorschau {
     var fehler: String?
 }
 
+/// NSImage entpackt das PNG sonst erst beim ersten Zeichnen, also auf dem Hauptthread mitten im Wechsel zu den Seiten.
+nonisolated func entpackt(_ b: NSImage) -> NSImage {
+    guard let cg = b.cgImage(forProposedRect: nil, context: nil, hints: nil), let f = cg.colorSpace, f.model == .rgb,
+          let c = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0, space: f,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return b }
+    c.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+    return c.makeImage().map { NSImage(cgImage: $0, size: b.size) } ?? b
+}
+
 final class Heft: ObservableObject {
     @Published var baum: [Knoten] = []
     @Published var auswahl: URL?              // Seite oder Ordner
@@ -41,7 +50,7 @@ final class Heft: ObservableObject {
     private(set) var text = ""
     private var sichernTimer: Timer?
     private var vorschauTimer: Timer?
-    private var lauf = 0
+    private var lauf = 0, leseLauf = 0
     private var beobachter: Beobachter?
     private let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("heft-\(ProcessInfo.processInfo.processIdentifier)")
 
@@ -57,7 +66,7 @@ final class Heft: ObservableObject {
         try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         neuLesen()
         aufgeklappt = Set(baum.filter(\.ordner).map(\.id))
-        beobachter = Beobachter(Tresor.wurzel) { [weak self] in self?.neuLesen() }
+        beobachter = Beobachter(Tresor.wurzel) { [weak self] in self?.neuLesenHinten() }
         // Undo/Redo ändern nur den Textspeicher; didChangeNotification kommt dabei nicht verlässlich. Danach Modell nachziehen.
         NotificationCenter.default.addObserver(forName: NSTextStorage.didProcessEditingNotification, object: nil, queue: .main) { [weak self] n in
             MainActor.assumeIsolated {
@@ -73,9 +82,29 @@ final class Heft: ObservableObject {
     deinit { try? FileManager.default.removeItem(at: tmp) }
 
     func neuLesen() {
+        leseLauf += 1   // ein noch laufendes Lesen im Hintergrund ist damit überholt
         baum = Tresor.lies(); _ = pruefeExtern(voll: false)
-        // Verweise lösen sich neu auf, sobald Seiten dazukommen oder verschwinden
-        if Verweise.laden(baum), let tv = NSApp.windows.lazy.compactMap({ self.textansicht($0.contentView) }).first { tv.neuGestalten?() }
+        verweiseNeu(Verweise.liste(baum, Tresor.wurzel))
+    }
+
+    /// Meldung vom Dateisystem (auch nach jedem eigenen Sichern): Ordner im Hintergrund lesen, bei vielen Dateien stünde sonst beim Tippen alles.
+    private func neuLesenHinten() {
+        _ = pruefeExtern(voll: false)
+        leseLauf += 1
+        let mein = leseLauf, w = Tresor.wurzel, alt = baum
+        Task.detached(priority: .userInitiated) {
+            let b = Tresor.lies(w), l = Verweise.liste(b, w), gleich = b == alt
+            await MainActor.run { [weak self] in
+                guard let self, mein == self.leseLauf else { return }
+                if !gleich { self.baum = b }
+                self.verweiseNeu(l)
+            }
+        }
+    }
+
+    /// Verweise lösen sich neu auf, sobald Seiten dazukommen oder verschwinden
+    private func verweiseNeu(_ l: [Verweise.Name]) {
+        if Verweise.setze(l), let tv = NSApp.windows.lazy.compactMap({ self.textansicht($0.contentView) }).first { tv.neuGestalten?() }
     }
 
     /// Klick auf [[Ziel]]: öffnet die Seite; gibt es sie nicht, wird sie im Ordner der offenen Seite (bei "Ordner/Name" ab Tresor) angelegt.
@@ -286,7 +315,7 @@ final class Heft: ObservableObject {
         seite = nil; code = nil; auswahl = nil; text = ""; ungesichert = false; meldung = nil; modus = .schreiben; vorschau = Vorschau()
         neuLesen()
         aufgeklappt = Set(baum.filter(\.ordner).map(\.id))
-        beobachter = Beobachter(Tresor.wurzel) { [weak self] in self?.neuLesen() }
+        beobachter = Beobachter(Tresor.wurzel) { [weak self] in self?.neuLesenHinten() }
         ladeId += 1
     }
 
@@ -347,8 +376,10 @@ final class Heft: ObservableObject {
             seite = url; auswahl = url; verwaist = false; konfliktZiel = nil; stand = (datum(url), Data(neu.utf8)); eigenschaftenLesen()
         }
         text = neu
-        abgabe = Kopf.feld("abgabe", in: neu)
-        ungesichert = true
+        // @Published meldet auch gleiche Werte: ohne Vergleich baute jede Taste die ganze Oberfläche neu auf
+        let a = Kopf.feld("abgabe", in: neu)
+        if abgabe != a { abgabe = a }
+        if !ungesichert { ungesichert = true }
         sichernTimer?.invalidate()
         sichernTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.sichern() } }
         vorschauPlanen()
@@ -360,7 +391,7 @@ final class Heft: ObservableObject {
         guard ungesichert, let s = seite else { return }
         if pruefeExtern(voll: true) { return }
         if verwaist { konfliktSichern(neu: false); return }
-        do { try Sichern.schreibe(text, nach: s); ungesichert = false; meldung = nil; stand = (datum(s), Data(text.utf8)) }
+        do { try Sichern.schreibe(text, nach: s); ungesichert = false; if meldung != nil { meldung = nil }; stand = (datum(s), Data(text.utf8)) }
         catch { meldung = T("Sichern fehlgeschlagen: ", "Saving failed: ") + error.localizedDescription }
     }
 
@@ -384,7 +415,7 @@ final class Heft: ObservableObject {
         do { try Data(text.utf8).write(to: datei) } catch { return }
         Task.detached {
             let r = Kern.rufe(["seiten", s.path, png.path, "--text", datei.path])
-            let bilder = ((r["dateien"] as? [String]) ?? []).compactMap { p in (try? Data(contentsOf: URL(fileURLWithPath: p))).flatMap { NSImage(data: $0) } }
+            let bilder = ((r["dateien"] as? [String]) ?? []).compactMap { p in (try? Data(contentsOf: URL(fileURLWithPath: p))).flatMap { NSImage(data: $0) }.map(entpackt) }
             await MainActor.run {
                 guard mein == self.lauf else { return }
                 var v = Vorschau(bilder: bilder)
