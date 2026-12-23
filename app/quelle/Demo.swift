@@ -45,6 +45,29 @@ enum Demo {
             m.modus = .graph; await t.warte(3)
             log("graph"); await t.warte(3); log("fertig"); return true
         }
+        if let name = ProcessInfo.processInfo.environment["HEFT_DEMO_FILM"] {   // README-Film: tippen neben der fertigen Seite, Tabelle über "/", Suche, Graph; Wert = Name der Seite
+            guard let k = t.suche(m.baum, name), let tv = t.findeText(a.fenster.contentView!) else { print("DEMO abgebrochen: keine Seite \(name)"); exit(2) }
+            func tippe(_ s: String, _ pause: Double = 0.035) async { for c in s { tv.insertText(String(c), replacementRange: tv.selectedRange()); await t.warte(pause) } }
+            UI.s.setze(hell: false, fenster: a.fenster, animiert: false); m.waehle(k); await t.warte(0.6)
+            m.modus = .seiten; _ = await t.bis(15) { !m.vorschau.bilder.isEmpty }
+            a.fenster.makeFirstResponder(tv); tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0)); await t.warte(1.5)
+            log("film"); await tippe("\n\n## Potato experiment\n\nA potato slice in **salt water** goes soft. The water leaves its cells.\n\n"); await t.warte(0.5)
+            await tippe("/Ta", 0.3); await t.warte(0.7); _ = Slash.taste(36); await t.warte(0.8)
+            for (r, z) in [["Water", "Before", "After"], ["Salt", "12 g", "9 g"], ["Tap", "12 g", "14 g"]].enumerated() {
+                for (s, w) in z.enumerated() {
+                    guard let v = tv.tabellenAnsichten.last, r < v.felder.count, s < v.felder[r].count else { continue }
+                    v.fokus(r, s); let f = v.felder[r][s]; f.stringValue = w
+                    v.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: f)); await t.warte(0.16)
+                }
+            }
+            tv.tabellenAnsichten.last?.verlasse(unten: true); await t.warte(1.8)
+            log("suche"); Suche.zeige(a); await t.warte(0.5); for i in 1...5 { Suche.setze(String("redox".prefix(i))); await t.warte(0.13) }
+            await t.warte(1.2); Suche.schliesse(); await t.warte(0.6)
+            log("graph"); withAnimation(Bewegung.gleit) { m.modus = .graph }; await t.warte(4)
+            let g = m.graph
+            if let i = g.knoten.indices.max(by: { g.knoten[$0].grad < g.knoten[$1].grad }) { g.setzeHover(i); await t.warte(2.5); g.setzeHover(nil) }
+            await t.warte(1); log("fertig"); return true
+        }
         if ProcessInfo.processInfo.environment["HEFT_DEMO_PFLEGE"] == "1" {   // ⌘F-Leiste, ⌘B, Umbenennen mit Verweisen im sichtbaren Fenster, Pausen für Aufnahmen
             let w = Tresor.wurzel, fm = FileManager.default
             try? fm.createDirectory(at: w.appendingPathComponent("Fach"), withIntermediateDirectories: true)

@@ -73,7 +73,7 @@ r#"#let size = {sz}
   footer-descent: {mu} - {fa} - {zh} * size,
   header: block(width: {kt}, align(right, {kopf})),
   footer: context align({fuss}, counter(page).display("1")))
-#set text(font: {font}, size: size, lang: "{lang}", region: "{reg}", hyphenate: {hy})
+#set text(font: ({font}, "Carlito", "Helvetica Neue", "Arial"), size: size, lang: "{lang}", region: "{reg}", hyphenate: {hy})
 #set par(leading: pitch - cap, spacing: {spacing}, justify: {just}, first-line-indent: {ein})
 #set list(marker: [•], indent: {li} - {lh}, body-indent: {lh})
 #set enum(indent: {li} - {lh}, body-indent: {lh})
@@ -138,6 +138,12 @@ mod tests {
     #[test]
     fn standard_ist_gueltig() {
         assert_eq!(standard().text.groesse, "12pt");
+    }
+
+    #[test]
+    fn fehlende_schrift_hat_ersatz() {
+        // Ohne Word fehlt Calibri; ohne Ersatzliste setzt Typst den Text in Apple Symbols.
+        assert!(regeln(&standard()).contains(r#"font: ("Calibri", "Carlito", "Helvetica Neue", "Arial")"#));
     }
 
     #[test]

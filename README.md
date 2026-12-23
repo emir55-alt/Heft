@@ -1,104 +1,144 @@
-<p align="center"><img src="app/symbol/Heft.png" width="96" alt=""></p>
+<p align="center">
+  <img src="bilder/banner.svg" width="100%" alt="Heft. A black raven with a pen nib for a beak writes Markdown, which turns into a finished A4 page.">
+</p>
 
-<h1 align="center">Heft</h1>
+<p align="center">
+  <b>A native Markdown editor for macOS that hands in clean PDFs.</b><br>
+  Write like in Notion, keep plain files like in Obsidian, print like you fought Word for an hour. You didn't.
+</p>
 
-<p align="center">Write like Notion, keep files like Obsidian, hand in like Word.<br>
-A macOS editor on top of a folder of Markdown files, with clean PDF output via Typst.</p>
+<p align="center">
+  <a href="https://github.com/emir55-alt/Heft/releases/latest"><b>Download for macOS</b></a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#keyboard">Keyboard</a> ·
+  <a href="#build-it-yourself">Build it</a>
+</p>
 
-![Writing on the left, the finished A4 page live on the right](bilder/seiten.png)
+![Typing in Heft while the A4 page updates next to it, then search and the graph](bilder/film.webp)
 
-## Features
+You type on the left. On the right is the real A4 page, typeset by [Typst](https://typst.app) while you write. What you see there is the PDF you hand in.
 
-- **Markdown folder as vault**: every page is a `.md` file, every folder a subject or project. Everything stays readable in Finder: no custom format, no cloud.
-- **Write like Notion**: Markdown markers disappear while you type. The `/` menu inserts headings, lists, tasks, quotes, tables, images, code blocks, math, callouts, toggles, dividers and page breaks.
-- **Live page view**: next to the text you see the finished A4 page, typeset with [Typst](https://typst.app), with hyphenation, justified text, header and footer.
-- **Format templates**: a `formatvorlage.toml` per folder sets margins, font, line spacing and header. A Word template (`.docx`) can be imported directly.
-- **Save as PDF** in one click, ready to hand in.
-- **Links** with `[[Page]]` and `[[Folder/Page|Text]]`, with suggestions while typing. Renaming a page updates every link to it.
-- **Graph** of all pages and links as a galaxy, with hover, drag and zoom.
-- **Smooth motion**: springs instead of fixed animations, at up to 120 Hz. Click or drag the switch between Write, Pages and Graph.
-- **Search** (⌘K) across titles and content of all pages.
-- **Tables** like in Notion: add rows and columns with a click. Every row and column has a handle: drag it to move, click it to insert, duplicate, align or delete.
-- **English and German**: switch the interface with the EN/DE button next to the theme toggle. On first launch Heft follows the system language.
-- **Light and dark mode**.
-- **Command line** `heft-kern` with JSON output (`liste`, `suche`, `verweise`, `graph`, `gliederung`), so scripts and AI assistants can find their way around the vault.
-- **Command palette** (⌘⇧P): every menu action and block, with fuzzy search.
-- **Git history per page** (⌘Y): versions of the open page with a line diff and one-click restore (undoable). Save a version with ⌘⇧S; automatic versions every 5 minutes are optional and off by default. Needs a vault that is (or can become) a Git repo.
-- **Math** with `$…$` and `$$…$$` (LaTeX syntax) in the PDF. Broken formulas fall back to code, a lone `$` stays text.
-- **Mermaid diagrams**: a ```` ```mermaid ```` block becomes a diagram in the PDF, rendered offline with a bundled mermaid.js.
-- **Code blocks** with syntax colors, a copy button and language detection.
-- **Terminal and links**: `heft <page>`, `heft neu "Title"`, `heft suche "text"` and `heft://open?seite=…` / `heft://neu?titel=…` URLs. Install the command via File > Install Terminal Command….
-- **Templates and daily notes**: every `.md` in `Vorlagen/` or `Templates/` appears in the `/` menu, with `{{datum}}`, `{{zeit}}`, `{{titel}}`. ⌘D opens today's daily note.
-- **Website export**: the whole vault as static HTML with working links, images and diagrams, no JavaScript (`heft-kern website <vault> <target>` or File > Export as Website…).
+*Heft* is German for exercise book. The raven came with it. It has opinions about Word.
 
-| `/` menu | Search |
+## Install
+
+1. Download `Heft-0.1.zip` from the [latest release](https://github.com/emir55-alt/Heft/releases/latest), unzip it and move **Heft** to Applications.
+2. Open it once. macOS will refuse, because the app is not notarized by Apple.
+3. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
+
+Needs macOS 26 on Apple Silicon. If you'd rather not trust a stranger's zip, [build it yourself](#build-it-yourself). The raven respects that.
+
+Your notes live in `~/Heft`. Pick another folder with ⌘⇧O, an existing Obsidian vault included: it's just Markdown.
+
+## What it does
+
+### Writes like Notion
+
+Markdown markers disappear while you type. `/` opens the menu for headings, tasks, tables, images, code, math, callouts and toggles. Every table row and column has a handle to drag, duplicate, align or delete it.
+
+| Type `/` | Grab a handle |
 |---|---|
-| ![Slash menu](bilder/slash.png) | ![Search](bilder/suche.png) |
+| ![The slash menu with all block types](bilder/slash.png) | ![A table with handles on its rows and columns](bilder/tabelle.png) |
 
-![Table with handles for rows and columns](bilder/tabelle.png)
+### Hands in like Word, minus Word
 
-![Graph of pages as a galaxy](bilder/graph.png)
+One click saves the PDF: justified, hyphenated, with header and page number. Click **Default** under the title to set font, margins and line spacing for the folder. Does your teacher or boss insist on a Word template? Import the `.docx` and Heft copies its formatting.
+
+| The page, live | ⌘K finds it |
+|---|---|
+| ![The finished A4 page next to the text](bilder/seiten.png) | ![Search across all pages](bilder/suche.png) |
+
+### Keeps your files yours
+
+Every page is a `.md` file, every folder is a subject or project. No account, no cloud, no telemetry, no custom format. Delete Heft and your notes don't notice.
+
+### Shows how it all connects
+
+Link pages with `[[Page]]`. Rename one and every link follows. The graph shows your notes as a galaxy you can hover, drag and zoom.
+
+![The graph: linked notes as a galaxy](bilder/graph.png)
+
+### And the rest
+
+- **Math** with `$…$` and `$$…$$` in LaTeX syntax, **Mermaid diagrams**, and code blocks with syntax colors. All rendered offline.
+- **History** per page with line diff and restore, on top of Git (⌘Y).
+- **Templates and daily notes** (⌘D) and a **command palette** (⌘⇧P).
+- **Website export**: the whole folder as static HTML, without JavaScript.
+- **Terminal**: `heft <page>`, `heft neu "Title"`, `heft suche "text"`, plus `heft://` links.
+- **JSON output** from `heft-kern`, so scripts and AI assistants can read the vault.
+- English and German, light and dark, up to 120 Hz.
 
 ## Keyboard
 
+| Keys | What happens |
+|---|---|
+| `/` or `[[` | Insert a block or a link |
+| ⌘K | Search |
+| ⌘⇧P | Command palette |
+| ⌘1 ⌘2 ⌘3 | Write, Pages, Graph |
+| ⌘D | Today's daily note |
+| ⌘Y, ⌘⇧S | Show versions, save a version |
+
+<details>
+<summary>All the others</summary>
+
 | Where | Keys |
 |---|---|
-| `/` and `[[` menus | ↑ ↓ or Tab ⇧Tab to pick, Return to insert, Esc to close |
-| Search (⌘K) | ↑ ↓ or Tab ⇧Tab, Return opens |
+| Menus | ↑ ↓ or Tab ⇧Tab to pick, Return to insert, Esc to close |
+| Search | ↑ ↓ or Tab ⇧Tab, Return opens |
 | Tables | Tab ⇧Tab, arrow keys between cells (← → at the cell edge), Return goes down, Esc leaves |
 | Title | Return or ↓ jumps into the text, ↑ in the first line jumps back |
 | Tasks | ⌘Return checks or unchecks the task under the cursor |
 | Quotes | `"` + Space starts a quote, Return leaves it, ⇧Return adds a line inside, Backspace after `>` turns it back into text |
 | Links | Select text and paste a URL to turn it into a link |
-| Views | ⌘1 Write, ⌘2 Pages, ⌘3 Graph, Esc leaves the graph |
+| Graph | Esc leaves it |
 | Pages | ⌥⌘↑ / ⌥⌘↓ previous or next page in the sidebar |
-| Command palette | ⌘⇧P, ↑ ↓ or Tab ⇧Tab, Return runs |
-| History | ⌘Y shows versions, ⌘⇧S saves a version |
-| Daily note | ⌘D |
 
-## Structure
+</details>
 
-- `app/quelle/`: SwiftUI and AppKit interface.
-- `app/kern/`: Rust core `heft-kern`. Reads the vault, typesets pages with Typst, writes PDFs and reads `.docx` templates.
-- `app/beispiel/`: example page and example format template.
+## Good to know
 
-## Building
+- **It's version 0.1.** Keep your notes in Git or a backup, as you would with any young editor.
+- **Hyphenation is German by default.** For English pages, click **Default** under the page title and change any setting. That puts a `formatvorlage.toml` in the folder. Set `sprache = "en"` and `region = "US"` in it.
+- **The default font is Calibri**, which comes with Microsoft Word. Without it, Heft uses Helvetica Neue. The raven calls this an upgrade.
+- There is no `.docx` export, and macOS only. Some error messages and the code comments are German.
 
-Requirements: macOS 26 on Apple Silicon, the Command Line Tools with the macOS 26.5 SDK, and [Rust](https://rustup.rs). Xcode is not needed.
+Found a bug? [Open an issue](https://github.com/emir55-alt/Heft/issues). A short Markdown sample that breaks it helps the most.
+
+## Build it yourself
+
+You need macOS 26 on Apple Silicon, the Command Line Tools with the macOS 26.5 SDK, and [Rust](https://rustup.rs). No Xcode.
 
 ```sh
-cd app
+git clone https://github.com/emir55-alt/Heft.git
+cd Heft/app
 HEFT_NICHT_INSTALLIEREN=1 zsh bauen.sh   # builds app/Heft.app
 open Heft.app
 ```
 
-Without `HEFT_NICHT_INSTALLIEREN=1`, `bauen.sh` also copies the app to `/Applications`.
+Without `HEFT_NICHT_INSTALLIEREN=1` the script also copies the app to `/Applications`.
 
-The vault starts at `~/Heft`. Switch it via File > Choose Folder… (⌘⇧O).
+<details>
+<summary>Code layout and tests</summary>
 
-## Tests
+- `app/quelle/`: the interface, SwiftUI and AppKit.
+- `app/kern/`: the Rust core `heft-kern`. It reads the vault, typesets with Typst, writes PDFs and reads `.docx` templates.
+- `app/beispiel/`: an example page and an example format template.
+
+Rust tests: `cd app/kern && cargo test`.
 
 The app has test modes that run without a visible window in a throwaway folder and write screenshots:
 
 ```sh
-V=$(mktemp -d); HEFT_TEST=slash HEFT_ROOT=$V HEFT_OUT=$V app/Heft.app/Contents/MacOS/heft
-```
-
-Other modes include `sichern`, `suche`, `tabelle`, `verweise`, `graph`, `vorlage`, `tasten`, `palette`, `verlauf`, `diagramm`, `links`, `vorlagen` and `website` (or run `zsh app/test-lauf.sh <mode>`). To run several modes at once, each in its own throwaway folder (needs the `timeout` command):
-
-```sh
 cd app
-zsh tests.sh $PWD/Heft.app $(mktemp -d) slash suche tabelle graph
+zsh test-lauf.sh slash                                              # one mode
+zsh tests.sh $PWD/Heft.app $(mktemp -d) slash suche tabelle graph   # several at once, needs `timeout`
 ```
 
-Test the Rust core with `cd app/kern && cargo test`.
+More modes: `sichern`, `verweise`, `vorlage`, `tasten`, `palette`, `verlauf`, `diagramm`, `links`, `vorlagen`, `website`.
 
-## Status
-
-Heft is a work in progress. Known gaps: no `.docx` export yet, macOS only. Error messages from the Rust core and code comments are still in German.
+</details>
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Anyone may use, modify and share the code.
-
-mermaid.js (MIT) is bundled in `app/ressourcen/`, see [THIRD_PARTY_LICENSES.md](app/THIRD_PARTY_LICENSES.md).
+[MIT](LICENSE). Heft bundles mermaid.js (MIT), see [THIRD_PARTY_LICENSES.md](app/THIRD_PARTY_LICENSES.md). The licences of all Rust crates ship inside the app.
