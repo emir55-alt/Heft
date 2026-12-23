@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="bilder/banner.svg" width="100%" alt="Heft. A black raven with a pen nib for a beak writes Markdown, which turns into a finished A4 page.">
+  <img src="bilder/banner.svg" width="100%" alt="Heft. A grumpy blue raven with a pen nib for a beak writes Markdown, which turns into a finished A4 page.">
 </p>
 
 <p align="center">
