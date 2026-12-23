@@ -63,6 +63,30 @@ struct Tab {
         if trenn != nil, j < trenn!.count { trenn!.remove(at: j) }
     }
 
+    mutating func dupliziereSpalte(_ j: Int) {
+        fuegeSpalteEin(j + 1)
+        for i in zeilen.indices { zeilen[i].c[j + 1] = zeilen[i].c[j] }
+        if trenn != nil { trenn![j + 1] = trenn![j] }
+    }
+
+    mutating func verschiebeSpalte(_ v: Int, _ n: Int) {
+        let z = spalten
+        alleOrigWeg()
+        for i in zeilen.indices { while zeilen[i].c.count < z { zeilen[i].c.append("") }; zeilen[i].c.insert(zeilen[i].c.remove(at: v), at: n) }
+        if trenn != nil { while trenn!.count < z { trenn!.append("---") }; trenn!.insert(trenn!.remove(at: v), at: n) }
+    }
+
+    func ausrichtung(_ j: Int) -> NSTextAlignment {
+        guard let t = trenn, j < t.count else { return .left }
+        return t[j].hasSuffix(":") ? (t[j].hasPrefix(":") ? .center : .right) : .left
+    }
+
+    mutating func richteAus(_ j: Int, _ a: NSTextAlignment) {
+        guard trenn != nil else { return }
+        while trenn!.count <= j { trenn!.append("---") }
+        trenn![j] = a == .center ? ":---:" : a == .right ? "---:" : "---"; trennOrig = nil
+    }
+
     func text() -> String {
         let n = spalten
         func pad(_ c: [String], _ f: String) -> [String] { c + Array(repeating: f, count: max(0, n - c.count)) }
@@ -110,8 +134,65 @@ final class Raster: NSView {
 }
 
 final class Zelle: NSTextField {
-    var r = 0, s = 0
     override func didAddSubview(_ v: NSView) { super.didAddSubview(v); v.clipsToBounds = true }   // das innere Etikett, siehe Raster
+    var r = 0, s = 0
+    private var tabelle: TabellenAnsicht? { superview as? TabellenAnsicht }
+    override func becomeFirstResponder() -> Bool { let ok = super.becomeFirstResponder(); if ok { (currentEditor() as? NSTextView)?.insertionPointColor = Farbe.nt(); tabelle?.rahmeEin(r, s) }; return ok }
+    override func menu(for e: NSEvent) -> NSMenu? { tabelle?.menue(r, s) }
+    /// Beim Tippen liegt der Feldeditor über der Zelle und brächte sonst nur das Textmenü des Systems: Tabellenbefehle davor setzen.
+    @objc(textView:menu:forEvent:atIndex:) func textView(_ v: NSTextView, menu: NSMenu, for e: NSEvent, at i: Int) -> NSMenu? {
+        guard let m = tabelle?.menue(r, s) else { return menu }
+        m.addItem(.separator())
+        for p in menu.items { menu.removeItem(p); m.addItem(p) }
+        return m
+    }
+}
+
+enum Achse { case zeile, spalte }
+
+/// Griff am Rand einer Zeile oder Spalte: Klick öffnet das Menü, Ziehen verschiebt.
+final class Griff: NSView {
+    let achse: Achse
+    var index = 0
+    private var start: NSPoint?, zieht = false
+    private var tabelle: TabellenAnsicht? { superview as? TabellenAnsicht }
+    init(_ a: Achse) {
+        achse = a; super.init(frame: .zero); wantsLayer = true; alphaValue = 0; clipsToBounds = true
+        setAccessibilityElement(true); setAccessibilityRole(.button)
+        setAccessibilityLabel(a == .zeile ? T("Zeile bearbeiten oder ziehen", "Edit or drag row") : T("Spalte bearbeiten oder ziehen", "Edit or drag column"))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override func hitTest(_ p: NSPoint) -> NSView? { alphaValue > 0 ? super.hitTest(p) : nil }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+    override func accessibilityPerformPress() -> Bool { menue(); return true }
+    private func menue() { tabelle?.menue(achse, index)?.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.maxY + 4), in: self) }
+    private func ort(_ e: NSEvent) -> NSPoint { superview!.convert(e.locationInWindow, from: nil) }
+    override func mouseDown(with e: NSEvent) { start = ort(e); zieht = false }
+    override func mouseDragged(with e: NSEvent) {
+        guard let a = start, let t = tabelle else { return }
+        let p = ort(e), weg = achse == .zeile ? p.y - a.y : p.x - a.x
+        if !zieht { guard abs(weg) > 3 else { return }; zieht = true; NSCursor.closedHand.push(); t.ziehBeginn(achse, index) }
+        t.ziehe(um: weg)
+    }
+    override func mouseUp(with e: NSEvent) {
+        defer { start = nil; zieht = false }
+        if zieht { NSCursor.pop(); tabelle?.ziehEnde() } else if start != nil { menue() }
+    }
+    override func draw(_ r: NSRect) {
+        let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
+        Farbe.grund.setFill(); p.fill(); Farbe.nt(0.3).setStroke(); p.lineWidth = 1; p.stroke()
+        Farbe.nt(0.75).setFill()
+        let (sp, ze) = achse == .zeile ? (2, 3) : (3, 2)
+        for a in 0..<sp { for b in 0..<ze { NSBezierPath(ovalIn: NSRect(x: bounds.midX - CGFloat(sp) * 2.5 + CGFloat(a) * 5 + 1.25, y: bounds.midY - CGFloat(ze) * 2.5 + CGFloat(b) * 5 + 1.25, width: 2.5, height: 2.5)).fill() } }
+    }
+    func poppe() {
+        guard !Bewegung.still, let l = layer else { return }
+        let m = NSPoint(x: bounds.midX, y: bounds.midY)
+        let k = CATransform3DMakeAffineTransform(CGAffineTransform(translationX: m.x, y: m.y).scaledBy(x: 0.4, y: 0.4).translatedBy(x: -m.x, y: -m.y))
+        let a = Bewegung.ca(Bewegung.druckF, "transform"); a.fromValue = NSValue(caTransform3D: k); a.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        l.add(a, forKey: "pop")
+    }
 }
 
 final class Plus: NSView {
@@ -158,7 +239,7 @@ final class Plus: NSView {
 
 final class Aktion: NSObject { let f: () -> Void; init(_ f: @escaping () -> Void) { self.f = f } }
 
-enum Hinweis { case zeile(Int, neu: Bool), spalte(Int, neu: Bool) }
+enum Hinweis { case neu(Achse, Int), weg(Achse, Int), zug(Achse, Int, Int) }
 
 final class TabellenAnsicht: NSView, NSTextFieldDelegate {
     weak var tv: Textansicht?
@@ -169,7 +250,16 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
     var hinweis: Hinweis?
     var fokusNach: (Int, Int)?
     let rechts = Plus(), unten = Plus()
-    private let raster = Raster()
+    let griffZ = Griff(.zeile), griffS = Griff(.spalte)
+    static let luft: CGFloat = 10      // Rand links und oben, in dem die Griffe liegen
+    // Alles Gezeichnete folgt diesen Federn: Zeilenanfänge, Spaltenanfänge, Gesamtmaß.
+    private var ys: [Federwert] = [], xs: [Federwert] = [], breit = Federwert(), hoch = Federwert()
+    private let antrieb = Antrieb()
+    private var gehoben: (achse: Achse, index: Int, slot: Int, start: CGFloat, bild: NSView)?
+    private var losgelassen = false
+    private let fokusrahmen = NSView(), raster = Raster()
+    // fx/fy: Abstand zur Zelle, so läuft der Rahmen mit, wenn Zeilen nachrücken
+    private var fx = Federwert(), fy = Federwert(), fb = Federwert(), fokusort: (Int, Int)?
     static let schrift = NSFont.systemFont(ofSize: Hervorhebung.breite)
     static let fett = NSFont.systemFont(ofSize: Hervorhebung.breite, weight: .semibold)
 
@@ -183,9 +273,11 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
         self.tv = tv
         super.init(frame: .zero)
         wantsLayer = true
+        setBoundsOrigin(NSPoint(x: -Self.luft, y: -Self.luft))
+        fokusrahmen.wantsLayer = true; fokusrahmen.isHidden = true; fokusrahmen.layer?.borderWidth = 1.5; fokusrahmen.layer?.cornerRadius = 5
         raster.wantsLayer = true; raster.clipsToBounds = true
-        addSubview(raster)
-        for p in [rechts, unten] { addSubview(p); p.alphaValue = 0 }
+        addSubview(raster); addSubview(fokusrahmen)
+        for p in [rechts, unten, griffZ, griffS] { addSubview(p); p.alphaValue = 0 }
         rechts.aktion = { [weak self] in if let s = self { s.spalteEinfuegen(s.tab.spalten) } }
         unten.aktion = { [weak self] in if let s = self { s.zeileEinfuegen(s.tab.zeilen.count) } }
     }
@@ -209,10 +301,12 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
                 // Leerzeichen am Ende gehören noch dem Tippenden, nicht überschreiben
                 if f.stringValue.trimmingCharacters(in: .whitespaces) != neu { f.stringValue = neu }
                 f.font = r == 0 && tab.kopf ? Self.fett : Self.schrift
+                if f.alignment != tab.ausrichtung(s) { f.alignment = tab.ausrichtung(s) }
             }
         }
-        layoutTabelle()
-        if let h = hinweis { animiere(h); hinweis = nil }
+        let h = hinweis; hinweis = nil
+        layoutTabelle(h)
+        if case .neu(let a, let i) = h { blendeEin(a, i) }
         if let (r, s) = fokusNach { fokusNach = nil; fokus(r, s) }
     }
 
@@ -228,8 +322,8 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
         } }
     }
 
-    func layoutTabelle() {
-        guard let tv, !felder.isEmpty else { return }
+    func layoutTabelle(_ h: Hinweis? = nil) {
+        guard tv != nil, !felder.isEmpty else { return }
         let n = felder[0].count
         var w = [CGFloat](repeating: 90, count: n)
         for (r, z) in tab.zeilen.enumerated() {
@@ -238,13 +332,63 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
         let summe = w.reduce(0, +)
         if summe > Bilder.breite { w = w.map { max(50, $0 * Bilder.breite / summe) } }
         breiten = w
-        var x: CGFloat = 0
-        for s in 0..<n {
-            for r in 0..<felder.count { felder[r][s].frame = NSRect(x: x + 8, y: CGFloat(r) * Tab.zeilenhoehe + 7, width: w[s] - 16, height: 22) }
-            x += w[s]
+        ys = Self.uebertrage(ys, zu: anfaenge(.zeile), h, .zeile); xs = Self.uebertrage(xs, zu: anfaenge(.spalte), h, .spalte)
+        let erst = breit.ziel == 0
+        breit.ziel = tabellenbreite; hoch.ziel = tabellenhoehe
+        if case .zug(let a, _, let nach) = h, gehoben?.achse == a { gehoben?.index = nach }
+        if let (r, s) = fokusort { if r < felder.count, s < n { fb.ziel = breiten[s] } else { rahmeAus() } }
+        if erst || Bewegung.still || window == nil { ruhe() } else { bewege() }
+        lege()
+    }
+
+    func groessen(_ a: Achse) -> [CGFloat] { a == .spalte ? breiten : Array(repeating: Tab.zeilenhoehe, count: felder.count) }
+    private func anfaenge(_ a: Achse) -> [CGFloat] { var p: CGFloat = 0; return groessen(a).map { g in defer { p += g }; return p } }
+
+    /// Übernimmt laufende Federn auf die neue Zählung, damit nichts springt. Neues startet auf dem Platz seines Vorgängers.
+    static func uebertrage(_ alt: [Federwert], zu ziele: [CGFloat], _ h: Hinweis?, _ achse: Achse) -> [Federwert] {
+        guard !alt.isEmpty else { return ziele.map { Federwert(x: $0, v: 0, ziel: $0) } }
+        var q = Array(alt.indices)
+        switch h {
+        case .neu(let a, let i) where a == achse: q.insert(max(0, i - 1), at: min(i, q.count))
+        case .weg(let a, let i) where a == achse && i < q.count: q.remove(at: i)
+        case .zug(let a, let v, let n) where a == achse && v < q.count: q.insert(q.remove(at: v), at: min(n, q.count - 1))
+        default: break
         }
-        rechts.frame = NSRect(x: tabellenbreite + 4, y: 0, width: 18, height: tabellenhoehe)
-        unten.frame = NSRect(x: 0, y: tabellenhoehe + 4, width: tabellenbreite, height: 18)
+        return ziele.enumerated().map { i, z in var f = alt[i < q.count ? q[i] : alt.count - 1]; f.ziel = z; return f }
+    }
+
+    private func ruhe() {
+        func fest(_ f: inout Federwert) { f.x = f.ziel; f.v = 0 }
+        for i in ys.indices { fest(&ys[i]) }; for i in xs.indices { fest(&xs[i]) }
+        fest(&breit); fest(&hoch); fest(&fx); fest(&fy); fest(&fb)
+    }
+
+    private func bewege() {
+        if Bewegung.still { ruhe(); lege(); senkeAb(); return }
+        antrieb.los { [weak self] dt in
+            guard let t = self else { return false }
+            let f = Bewegung.rueckF
+            for i in t.ys.indices { t.ys[i].schritt(dt, f) }; for i in t.xs.indices { t.xs[i].schritt(dt, f) }
+            t.breit.schritt(dt, f); t.hoch.schritt(dt, f)
+            t.fx.schritt(dt, Bewegung.markeF); t.fy.schritt(dt, Bewegung.markeF); t.fb.schritt(dt, Bewegung.markeF)
+            t.lege()
+            guard (t.ys + t.xs + [t.breit, t.hoch, t.fx, t.fy, t.fb]).allSatisfy(\.ruht) else { return true }
+            t.senkeAb(); return false
+        }
+    }
+
+    /// Legt alle Teile auf den Stand der Federn.
+    private func lege() {
+        guard ys.count == felder.count, xs.count == breiten.count else { return }
+        for (r, z) in felder.enumerated() { for (s, f) in z.enumerated() {
+            f.frame = NSRect(x: xs[s].x + 8, y: ys[r].x + 7, width: breiten[s] - 16, height: 22)
+            f.alphaValue = gehoben.map { $0.index == ($0.achse == .zeile ? r : s) } == true ? 0 : 1
+        } }
+        rechts.frame = NSRect(x: breit.x + 4, y: 0, width: 18, height: hoch.x)
+        unten.frame = NSRect(x: 0, y: hoch.x + 4, width: breit.x, height: 18)
+        if let g = gehoben { g.bild.setFrameOrigin(g.achse == .zeile ? NSPoint(x: 0, y: ys[g.index].x) : NSPoint(x: xs[g.index].x, y: 0)) }
+        if let (r, s) = fokusort, r < ys.count, s < xs.count { fokusrahmen.frame = NSRect(x: xs[s].x + fx.x + 1, y: ys[r].x + fy.x + 1, width: max(4, fb.x - 1), height: Tab.zeilenhoehe - 1) }
+        fokusrahmen.layer?.borderColor = Farbe.cg(Farbe.nt(0.7))
         setzeRahmen()
         raster.needsDisplay = true
     }
@@ -252,22 +396,28 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
     /// Die Textlage ändert sich auch nach der Gestaltung noch (TextKit schätzt Höhen), deshalb wird das auch bei jedem Layout/Zeichnen nachgeführt.
     func setzeRahmen() {
         guard let tv, !felder.isEmpty, NSMaxRange(bereich) <= (tv.string as NSString).length, let z = tv.rect(NSRange(location: bereich.location, length: 1)) else { return }
-        let f = NSRect(x: tv.textContainerOrigin.x + tv.textContainer!.lineFragmentPadding, y: z.minY - Tab.reserviert(felder.count) + 4, width: tabellenbreite + 26, height: tabellenhoehe + 26)
-        if abs(f.minY - frame.minY) > 0.5 || abs(f.minX - frame.minX) > 0.5 || abs(f.width - frame.width) > 0.5 || abs(f.height - frame.height) > 0.5 { frame = f; raster.frame = bounds }
+        let l = Self.luft
+        let f = NSRect(x: tv.textContainerOrigin.x + tv.textContainer!.lineFragmentPadding - l, y: z.minY - Tab.reserviert(felder.count) + 4 - l, width: max(breit.x, breit.ziel) + 26 + l, height: max(hoch.x, hoch.ziel) + 26 + l)
+        if abs(f.minY - frame.minY) > 0.5 || abs(f.minX - frame.minX) > 0.5 || abs(f.width - frame.width) > 0.5 || abs(f.height - frame.height) > 0.5 { frame = f; raster.frame = NSRect(x: 0, y: 0, width: f.width - l, height: f.height - l) }
     }
 
     func setzeRaster(_ r: Raster) {
-        guard !felder.isEmpty else { return }
-        let w = tabellenbreite, h = tabellenhoehe
+        guard ys.count == felder.count, xs.count == breiten.count else { return }
+        let w = breit.x, h = hoch.x
         r.rahmen.frame = NSRect(x: 0, y: 0, width: w, height: h); r.rahmen.borderColor = Farbe.cg(Farbe.nt(0.14))
         r.innen.frame = NSRect(x: 0.5, y: 0.5, width: max(0, w - 1), height: max(0, h - 1))
         r.innen.bounds.origin = CGPoint(x: 0.5, y: 0.5)   // innen gelten dieselben Koordinaten wie außen
         r.kopf.frame = NSRect(x: 0, y: 0, width: w, height: Tab.zeilenhoehe)
         r.kopf.backgroundColor = Farbe.cg(Farbe.nt(0.06)); r.kopf.isHidden = !tab.kopf
         let l = CGMutablePath()
-        for r in 1..<max(1, felder.count) { l.move(to: CGPoint(x: 0, y: CGFloat(r) * Tab.zeilenhoehe)); l.addLine(to: CGPoint(x: w, y: CGFloat(r) * Tab.zeilenhoehe)) }
-        var x: CGFloat = 0
-        for b in breiten.dropLast() { x += b; l.move(to: CGPoint(x: x, y: 0)); l.addLine(to: CGPoint(x: x, y: h)) }
+        func strich(_ a: Achse, _ p: CGFloat) {
+            guard p > 0.5 else { return }
+            l.move(to: a == .zeile ? CGPoint(x: 0, y: p) : CGPoint(x: p, y: 0)); l.addLine(to: a == .zeile ? CGPoint(x: w, y: p) : CGPoint(x: p, y: h))
+        }
+        for (a, fs) in [(Achse.zeile, ys), (.spalte, xs)] {
+            let zug = gehoben?.achse == a, g = groessen(a)
+            for (i, f) in fs.enumerated() where !zug || i != gehoben?.index { strich(a, f.x); if zug { strich(a, f.x + g[i]) } }   // beim Ziehen auch die Unterkante, sonst fehlt sie an der Lücke
+        }
         r.linien.path = l; r.linien.strokeColor = Farbe.cg(Farbe.nt(0.14))
     }
 
@@ -282,14 +432,122 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self))
     }
-    override func mouseEntered(with e: NSEvent) { zeigeKnoepfe(true) }
-    override func mouseExited(with e: NSEvent) { zeigeKnoepfe(false) }
+    override func mouseEntered(with e: NSEvent) { zeigeKnoepfe(true); mouseMoved(with: e) }
+    override func mouseExited(with e: NSEvent) { if gehoben == nil { zeigeKnoepfe(false); zeigeGriffe(nil) } }
+    override func mouseMoved(with e: NSEvent) {
+        guard gehoben == nil else { return }
+        // Über dem Griff selbst (halb außerhalb) bleibt die nächste Zelle gemeint
+        let p = convert(e.locationInWindow, from: nil)
+        zeigeGriffe(zelle(NSPoint(x: p.x < 0 ? 1 : p.x, y: p.y < 0 ? 1 : p.y)))
+    }
 
     func zeigeKnoepfe(_ an: Bool) {
         NSAnimationContext.runAnimationGroup { c in c.duration = Bewegung.still ? 0.1 : 0.16; rechts.animator().alphaValue = an ? 1 : 0; unten.animator().alphaValue = an ? 1 : 0 }
+        if an, !rechts.sichtbar, !Bewegung.still {
+            for (p, pfad) in [(rechts, "transform.translation.x"), (unten, "transform.translation.y")] { let a = Bewegung.ca(Bewegung.aufF, pfad); a.fromValue = -16; a.toValue = 0; p.layer?.add(a, forKey: "ein") }
+        }
         rechts.sichtbar = an; unten.sichtbar = an
+    }
+
+    func zeigeGriffe(_ z: (Int, Int)?) {
+        guard let (r, s) = z, r < ys.count, s < xs.count else { griffZ.alphaValue = 0; griffS.alphaValue = 0; return }
+        func setze(_ g: Griff, _ i: Int, _ f: NSRect) {
+            let neu = g.alphaValue == 0 || g.index != i
+            g.index = i; g.frame = f; g.alphaValue = 1; g.needsDisplay = true
+            if neu { g.poppe() }
+        }
+        setze(griffZ, r, NSRect(x: -7, y: ys[r].ziel + 7, width: 14, height: 22))
+        setze(griffS, s, NSRect(x: xs[s].ziel + breiten[s] / 2 - 11, y: -7, width: 22, height: 14))
+    }
+
+    // MARK: Fokusrahmen
+
+    /// Der Rahmen gleitet von Zelle zu Zelle; beim ersten Fokus erscheint er direkt an seinem Platz.
+    func rahmeEin(_ r: Int, _ s: Int) {
+        guard r < ys.count, s < xs.count else { return }
+        let vor = fokusort
+        fokusort = (r, s); fb.ziel = breiten[s]
+        if let (a, b) = vor, a < ys.count, b < xs.count { fx.x += xs[b].x - xs[s].x; fy.x += ys[a].x - ys[r].x; bewege() }
+        else { fx = Federwert(); fy = Federwert(); fb = Federwert(x: fb.ziel, v: 0, ziel: fb.ziel); fokusrahmen.isHidden = false; lege() }
+    }
+    private func rahmeAus() { fokusort = nil; fokusrahmen.isHidden = true }
+    func controlTextDidEndEditing(_ n: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let t = self, !t.felder.joined().contains(where: { $0.currentEditor() != nil }) else { return }
+            t.rahmeAus()
+        }
+    }
+
+    // MARK: Ziehen
+    // shortcut: beim Ziehen scrollt der Text nicht mit; nötig erst bei Tabellen, die höher als das Fenster sind.
+
+    private func rechteck(_ a: Achse, _ i: Int) -> NSRect {
+        a == .zeile ? NSRect(x: 0, y: ys[i].x, width: tabellenbreite, height: Tab.zeilenhoehe) : NSRect(x: xs[i].x, y: 0, width: breiten[i], height: tabellenhoehe)
+    }
+
+    /// Bild eines Ausschnitts auf deckendem Grund, ohne Griffe und Knöpfe.
+    private func abbild(_ r: NSRect) -> NSView? {
+        let weg = [rechts, unten, griffZ, griffS, fokusrahmen], vorher = weg.map(\.isHidden)
+        weg.forEach { $0.isHidden = true }; defer { zip(weg, vorher).forEach { $0.isHidden = $1 } }
+        guard r.width >= 1, r.height >= 1, let rep = bitmapImageRepForCachingDisplay(in: r) else { return nil }
+        cacheDisplay(in: r, to: rep)
+        let v = NSView(frame: r); v.wantsLayer = true
+        v.layer?.backgroundColor = Farbe.cg(Farbe.grund); v.layer?.contents = rep.cgImage
+        return v
+    }
+
+    func ziehBeginn(_ a: Achse, _ i: Int) {
+        senkeAb()
+        guard i < groessen(a).count, let b = abbild(rechteck(a, i)) else { return }
+        window?.makeFirstResponder(tv); rahmeAus(); zeigeGriffe(nil); zeigeKnoepfe(false)
+        addSubview(b); gehoben = (a, i, i, a == .zeile ? ys[i].x : xs[i].x, b); losgelassen = false
+        hebe(b, true); lege()
+    }
+
+    private func hebe(_ v: NSView, _ an: Bool) {
+        guard let l = v.layer else { return }
+        l.shadowColor = NSColor.black.cgColor; l.shadowOffset = CGSize(width: 0, height: -4); l.shadowRadius = 10; l.cornerRadius = 5
+        let m = NSPoint(x: v.bounds.midX, y: v.bounds.midY), g: CGFloat = an && !Bewegung.still ? 1.025 : 1
+        let ziel = CATransform3DMakeAffineTransform(CGAffineTransform(translationX: m.x, y: m.y).scaledBy(x: g, y: g).translatedBy(x: -m.x, y: -m.y))
+        let t = Bewegung.ca(Bewegung.druckF, "transform"); t.fromValue = NSValue(caTransform3D: l.transform); t.toValue = NSValue(caTransform3D: ziel)
+        let o = Bewegung.ca(Bewegung.gleitF, "shadowOpacity"); o.fromValue = l.shadowOpacity; o.toValue = an ? 0.5 : 0
+        l.transform = ziel; l.shadowOpacity = an ? 0.5 : 0; l.borderWidth = 1; l.borderColor = Farbe.cg(Farbe.nt(an ? 0.45 : 0.14))
+        l.add(t, forKey: "heben"); l.add(o, forKey: "schatten")
+    }
+
+    /// Das Gehobene folgt der Maus, die anderen machen an der neuen Stelle Platz.
+    func ziehe(um weg: CGFloat) {
+        guard var g = gehoben, !losgelassen else { return }
+        let gr = groessen(g.achse), ort = min(max(-8, g.start + weg), gr.reduce(0, +) - gr[g.index] + 8)
+        var slot = 0, p: CGFloat = 0
+        for i in gr.indices where i != g.index { if ort > p + gr[i] / 2 { slot += 1 }; p += gr[i] }
+        g.slot = slot; gehoben = g
+        var platz = 0; p = 0
+        func ziel(_ i: Int, _ z: CGFloat, fest: Bool) {
+            func setze(_ f: inout Federwert) { f.ziel = z; if fest { f.x = z; f.v = 0 } }
+            if g.achse == .zeile { setze(&ys[i]) } else { setze(&xs[i]) }
+        }
+        for i in gr.indices where i != g.index {
+            if platz == slot { p += gr[g.index] }
+            ziel(i, p, fest: false); p += gr[i]; platz += 1
+        }
+        ziel(g.index, ort, fest: true)
+        lege(); bewege()
+    }
+
+    func ziehEnde() {
+        guard let g = gehoben, !losgelassen else { return }
+        losgelassen = true; hebe(g.bild, false)
+        if g.slot == g.index { layoutTabelle(); return }
+        verschiebe(g.achse, g.index, g.slot)
+    }
+
+    /// Räumt das Abbild weg, sobald alles liegt.
+    private func senkeAb() {
+        guard let g = gehoben, losgelassen else { return }
+        gehoben = nil; losgelassen = false; g.bild.removeFromSuperview(); lege()
     }
 
     func zelle(_ p: NSPoint) -> (Int, Int)? {
@@ -301,19 +559,41 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
 
     override func mouseDown(with e: NSEvent) { if let (r, s) = zelle(convert(e.locationInWindow, from: nil)) { fokus(r, s) } }
 
-    override func menu(for e: NSEvent) -> NSMenu? {
-        guard let (r, s) = zelle(convert(e.locationInWindow, from: nil)) else { return nil }
-        let m = NSMenu()
-        func punkt(_ t: String, _ an: Bool = true, _ f: @escaping () -> Void) {
-            let i = NSMenuItem(title: t, action: #selector(menuPunkt(_:)), keyEquivalent: ""); i.target = self; i.representedObject = Aktion(f); i.isEnabled = an; m.addItem(i)
+    override func menu(for e: NSEvent) -> NSMenu? { zelle(convert(e.locationInWindow, from: nil)).flatMap { menue($0.0, $0.1) } }
+
+    func menue(_ a: Achse, _ i: Int) -> NSMenu? { a == .zeile ? menue(i, nil) : menue(nil, i) }
+
+    /// Ein Menü für alles: Rechtsklick in der Zelle zeigt Zeile und Spalte, ein Griff nur seine Achse.
+    func menue(_ r: Int?, _ s: Int?) -> NSMenu? {
+        let m = NSMenu(); m.autoenablesItems = false
+        func punkt(_ t: String, _ bild: String, _ an: Bool = true, in ziel: NSMenu? = nil, haken: Bool = false, _ f: @escaping () -> Void) {
+            let i = NSMenuItem(title: t, action: #selector(menuPunkt(_:)), keyEquivalent: ""); i.target = self; i.representedObject = Aktion(f); i.isEnabled = an
+            i.image = NSImage(systemSymbolName: bild, accessibilityDescription: nil); i.state = haken ? .on : .off; (ziel ?? m).addItem(i)
         }
-        punkt(T("Zeile darüber einfügen", "Insert Row Above")) { self.zeileEinfuegen(r) }
-        punkt(T("Zeile darunter einfügen", "Insert Row Below")) { self.zeileEinfuegen(r + 1) }
-        punkt(T("Spalte links einfügen", "Insert Column Left")) { self.spalteEinfuegen(s) }
-        punkt(T("Spalte rechts einfügen", "Insert Column Right")) { self.spalteEinfuegen(s + 1) }
-        m.addItem(.separator())
-        punkt(T("Zeile löschen", "Delete Row"), tab.zeilen.count > 1) { self.zeileLoeschen(r) }
-        punkt(T("Spalte löschen", "Delete Column"), tab.spalten > 1) { self.spalteLoeschen(s) }
+        if let r {
+            punkt(T("Zeile darüber einfügen", "Insert Row Above"), "arrow.up.to.line") { self.zeileEinfuegen(r) }
+            punkt(T("Zeile darunter einfügen", "Insert Row Below"), "arrow.down.to.line") { self.zeileEinfuegen(r + 1) }
+            punkt(T("Zeile duplizieren", "Duplicate Row"), "plus.square.on.square") { self.dupliziere(.zeile, r) }
+            punkt(T("Zeile nach oben", "Move Row Up"), "arrow.up", r > 0) { self.verschiebe(.zeile, r, r - 1) }
+            punkt(T("Zeile nach unten", "Move Row Down"), "arrow.down", r + 1 < tab.zeilen.count) { self.verschiebe(.zeile, r, r + 1) }
+            m.addItem(.separator())
+        }
+        if let s {
+            punkt(T("Spalte links einfügen", "Insert Column Left"), "arrow.left.to.line") { self.spalteEinfuegen(s) }
+            punkt(T("Spalte rechts einfügen", "Insert Column Right"), "arrow.right.to.line") { self.spalteEinfuegen(s + 1) }
+            punkt(T("Spalte duplizieren", "Duplicate Column"), "plus.square.on.square") { self.dupliziere(.spalte, s) }
+            punkt(T("Spalte nach links", "Move Column Left"), "arrow.left", s > 0) { self.verschiebe(.spalte, s, s - 1) }
+            punkt(T("Spalte nach rechts", "Move Column Right"), "arrow.right", s + 1 < tab.spalten) { self.verschiebe(.spalte, s, s + 1) }
+            let aus = NSMenuItem(title: T("Spalte ausrichten", "Align Column"), action: nil, keyEquivalent: ""), u = NSMenu(); u.autoenablesItems = false
+            aus.image = NSImage(systemSymbolName: "text.alignleft", accessibilityDescription: nil); aus.submenu = u; aus.isEnabled = tab.kopf; m.addItem(aus)
+            for (t, b, a) in [(T("Links", "Left"), "text.alignleft", NSTextAlignment.left), (T("Mitte", "Center"), "text.aligncenter", .center), (T("Rechts", "Right"), "text.alignright", .right)] {
+                punkt(t, b, in: u, haken: tab.ausrichtung(s) == a) { self.aendere { $0.richteAus(s, a) } }
+            }
+            m.addItem(.separator())
+        }
+        if let r { punkt(T("Zeile löschen", "Delete Row"), "trash", tab.zeilen.count > 1) { self.zeileLoeschen(r) } }
+        if let s { punkt(T("Spalte löschen", "Delete Column"), "trash", tab.spalten > 1) { self.spalteLoeschen(s) } }
+        punkt(T("Tabelle löschen", "Delete Table"), "trash") { self.tabelleLoeschen() }
         return m
     }
     @objc func menuPunkt(_ i: NSMenuItem) { (i.representedObject as? Aktion)?.f() }
@@ -346,22 +626,48 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
     }
 
     func zeileEinfuegen(_ i: Int) {
-        aendere(hinweis: .zeile(i, neu: true), fokus: (i, 0)) { t in
+        aendere(hinweis: .neu(.zeile, i), fokus: (i, 0)) { t in
             t.zeilen.insert(TabZeile(c: Array(repeating: "", count: t.spalten), orig: nil), at: min(i, t.zeilen.count))
         }
     }
 
-    func spalteEinfuegen(_ j: Int) { aendere(hinweis: .spalte(j, neu: true), fokus: (0, j)) { $0.fuegeSpalteEin(min(j, $0.spalten)) } }
+    func spalteEinfuegen(_ j: Int) { aendere(hinweis: .neu(.spalte, j), fokus: (0, j)) { $0.fuegeSpalteEin(min(j, $0.spalten)) } }
 
     /// Die letzte Zeile und die letzte Spalte bleiben, damit die Tabelle nie ungefragt verschwindet.
     func zeileLoeschen(_ i: Int) {
         guard tab.zeilen.count > 1 else { NSSound.beep(); return }
-        aendere(hinweis: .zeile(i, neu: false), fokus: (min(i, tab.zeilen.count - 2), 0)) { $0.zeilen.remove(at: i) }
+        falteZu(.zeile, i)
+        aendere(hinweis: .weg(.zeile, i), fokus: (min(i, tab.zeilen.count - 2), 0)) { $0.zeilen.remove(at: i) }
     }
 
     func spalteLoeschen(_ j: Int) {
         guard tab.spalten > 1 else { NSSound.beep(); return }
-        aendere(hinweis: .spalte(j, neu: false), fokus: (0, min(j, tab.spalten - 2))) { $0.loescheSpalte(j) }
+        falteZu(.spalte, j)
+        aendere(hinweis: .weg(.spalte, j), fokus: (0, min(j, tab.spalten - 2))) { $0.loescheSpalte(j) }
+    }
+
+    func dupliziere(_ a: Achse, _ i: Int) {
+        aendere(hinweis: .neu(a, i + 1), fokus: a == .zeile ? (i + 1, 0) : (0, i + 1)) { t in
+            if a == .zeile { t.zeilen.insert(t.zeilen[i], at: i + 1) } else { t.dupliziereSpalte(i) }
+        }
+    }
+
+    func verschiebe(_ a: Achse, _ v: Int, _ n: Int) {
+        guard v != n, groessen(a).indices.contains(v), groessen(a).indices.contains(n) else { return }
+        aendere(hinweis: .zug(a, v, n)) { t in
+            if a == .zeile { t.zeilen.insert(t.zeilen.remove(at: v), at: n) } else { t.verschiebeSpalte(v, n) }
+        }
+        // Gleicher Inhalt (z. B. zwei leere Zeilen): der Text blieb gleich, dann federt nur alles auf seinen Platz
+        layoutTabelle()
+    }
+
+    func tabelleLoeschen() {
+        guard let tv, NSMaxRange(bereich) <= (tv.string as NSString).length else { return }
+        let ort = bereich.location
+        if let b = abbild(NSRect(x: 0, y: 0, width: tabellenbreite, height: tabellenhoehe)) { b.frame = tv.convert(b.frame, from: self); Self.schrumpfe(b, in: tv, .zeile) }
+        window?.makeFirstResponder(tv)
+        tv.ersetzeDiff(bereich, "")
+        tv.setSelectedRange(NSRange(location: min(ort, (tv.string as NSString).length), length: 0))
     }
 
     func verlasse(unten: Bool) { tv?.tabelleVerlassen(bereich, unten: unten) }
@@ -401,25 +707,25 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
 
     // MARK: Bewegung
 
-    /// Neue Zeile/Spalte gleitet rund 15 pt herein, nach einem Löschen rücken die Nachfolger auf. Reduzierte Bewegung: nur Überblendung.
-    private func animiere(_ h: Hinweis) {
-        func los(_ vs: [NSView], _ pfad: String, _ von: CGFloat, blenden: Bool) {
-            for v in vs {
-                guard let l = v.layer else { continue }
-                if blenden { let o = CABasicAnimation(keyPath: "opacity"); o.fromValue = 0; o.toValue = 1; o.duration = Bewegung.still ? 0.15 : 0.2; l.add(o, forKey: "ein") }
-                if !Bewegung.still { let a = Bewegung.ca(Bewegung.aufF, pfad); a.fromValue = von; a.toValue = 0; l.add(a, forKey: "gleit") }
-            }
+    private func blendeEin(_ a: Achse, _ i: Int) {
+        for f in a == .zeile ? (i < felder.count ? felder[i] : []) : felder.compactMap({ i < $0.count ? $0[i] : nil }) {
+            let o = CABasicAnimation(keyPath: "opacity"); o.fromValue = 0; o.toValue = 1; o.duration = 0.2; f.layer?.add(o, forKey: "ein")
         }
-        switch h {
-        case .zeile(let i, let neu):
-            guard i < felder.count else { return }
-            if neu { los(felder[i], "transform.translation.y", -15, blenden: true) }
-            else { los(felder[i...].flatMap { $0 }, "transform.translation.y", Tab.zeilenhoehe, blenden: false) }
-        case .spalte(let j, let neu):
-            guard let n = felder.first?.count, j < n else { return }
-            if neu { los(felder.map { $0[j] }, "transform.translation.x", -15, blenden: true) }
-            else { los(felder.flatMap { $0[j...] }, "transform.translation.x", 90, blenden: false) }
-        }
+    }
+
+    /// Das Gelöschte faltet sich im Takt der nachrückenden Nachbarn zusammen.
+    private func falteZu(_ a: Achse, _ i: Int) { if let b = abbild(rechteck(a, i)) { Self.schrumpfe(b, in: self, a) } }
+
+    private static func schrumpfe(_ b: NSView, in dach: NSView, _ a: Achse) {
+        guard !Bewegung.still else { return }
+        let huelle = NSView(frame: b.frame), voll = b.frame.size
+        huelle.wantsLayer = true; huelle.layer?.masksToBounds = true; huelle.layer?.zPosition = 2
+        b.frame.origin = .zero; huelle.addSubview(b); dach.addSubview(huelle)
+        Bewegung.takte(0.5, { [weak huelle] t in
+            let p = CGFloat(max(0, 1 - Bewegung.wert(Bewegung.rueckF, t)))
+            huelle?.setFrameSize(a == .zeile ? NSSize(width: voll.width, height: voll.height * p) : NSSize(width: voll.width * p, height: voll.height))
+            huelle?.alphaValue = p
+        }, fertig: { [weak huelle] in huelle?.removeFromSuperview() })
     }
 }
 
@@ -455,12 +761,15 @@ extension Textansicht {
     /// shortcut: Tabellen weit außerhalb behalten ihren alten Rahmen bis sie in die Nähe scrollen, dann holt layout()/draw() das nach.
     func rahmenNachfuehren() {
         guard !tabellenAnsichten.isEmpty else { return }
-        var nah: NSRange?
-        if let vp = textLayoutManager?.textViewportLayoutController.viewportRange, let cm = textLayoutManager?.textContentManager {
-            let a = cm.offset(from: cm.documentRange.location, to: vp.location), e = cm.offset(from: cm.documentRange.location, to: vp.endLocation)
-            nah = NSRange(location: max(0, a - 3000), length: e - a + 6000)
-        }
-        for t in tabellenAnsichten where nah.map({ NSIntersectionRange($0, t.bereich).length > 0 || NSLocationInRange(t.bereich.location, $0) }) ?? true { t.setzeRahmen() }
+        let nah = sichtnah
+        for t in tabellenAnsichten where nah.trifft(t.bereich) { t.setzeRahmen() }
+    }
+
+    /// Zeichenbereich um den sichtbaren Text. Alles andere weder messen noch zeichnen: rect() erzwingt Layout bis dorthin.
+    var sichtnah: NSRange {
+        guard let vp = textLayoutManager?.textViewportLayoutController.viewportRange, let cm = textLayoutManager?.textContentManager else { return NSRange(location: 0, length: (string as NSString).length + 1) }
+        let a = cm.offset(from: cm.documentRange.location, to: vp.location), e = cm.offset(from: cm.documentRange.location, to: vp.endLocation)
+        return NSRange(location: max(0, a - 3000), length: e - a + 6000)
     }
 
     /// Cursor per Tastatur in eine versteckte Tabellenzeile geraten: stattdessen in die Rasterzelle.
@@ -484,4 +793,8 @@ extension Textansicht {
         window?.makeFirstResponder(self)
         setSelectedRange(NSRange(location: max(0, ziel), length: 0)); scrollRangeToVisible(selectedRange())
     }
+}
+
+extension NSRange {
+    func trifft(_ r: NSRange) -> Bool { NSIntersectionRange(self, r).length > 0 || NSLocationInRange(r.location, self) }
 }

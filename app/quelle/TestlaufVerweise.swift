@@ -84,6 +84,16 @@ enum TestlaufVerweise {
     }
 
     static func graph(_ a: App, _ t: Testlauf, _ schreibe: (String, String) -> Void, _ pruefe: (String, Bool) -> Void) async {
+        // Viele Verweise je Seite: die Federn dürfen sich nicht aufschaukeln, sonst fliegen alle Seiten aus dem Bild
+        for (name, zahl, ziele) in [("Übersichtsseite mit 40 Verweisen", 41, { (i: Int) in i == 0 ? Array(1...40) : [] }),
+                                    ("200 Seiten mit je 10 Verweisen", 200, { i in (1...10).map { (i * 7 + $0 * 13) % 200 }.filter { $0 != i } })] as [(String, Int, (Int) -> [Int])] {
+            let g = GraphModell()
+            g.setze(["knoten": (0..<zahl).map { ["id": "\($0)", "titel": "\($0)", "ordner": "F\($0 % 4)", "grad": 1] as [String: Any] },
+                     "kanten": (0..<zahl).flatMap { i in ziele(i).map { ["von": "\(i)", "nach": "\($0)"] } }])
+            var weit = 0.0
+            for _ in 0..<300 { g.schritt(); weit = max(weit, g.knoten.map { hypot($0.x, $0.y) }.max() ?? 0) }
+            pruefe("\(name): Layout bleibt beisammen (\(Int(min(weit, 1e9))) von \(Int(g.armRadius * 4)))", weit < g.armRadius * 4)
+        }
         // 60 Seiten in 4 Ordnern: Ketten, Nabe, ein paar Waisen
         for i in 0..<60 {
             var text = "# Seite \(i)\n"

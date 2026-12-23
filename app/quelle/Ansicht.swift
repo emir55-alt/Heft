@@ -6,20 +6,25 @@ struct Wurzel: View {
     @ObservedObject var ui = UI.s
     var body: some View {
         HStack(spacing: 0) {
-            Seitenleiste(m: m).frame(width: 248).padding(8)
+            Seitenleiste(m: m).frame(width: 248).padding(8).zIndex(1)
             // Leiste schwebt über dem Text: der Text läuft beim Scrollen unter dem Glas durch.
             ZStack(alignment: .top) {
+                // Reihenfolge wie im Umschalter: Schreiben, Seiten, Graph. Der Editor bleibt zwischen Schreiben und Seiten derselbe.
                 if m.modus == .graph {
-                    GraphAnsicht(m: m, g: m.graph).transition(.scale(scale: 0.97).combined(with: .opacity))
-                } else if let c = m.code { CodeAnsicht(url: c).padding(.top, 52).transition(.opacity) } else if m.modus == .schreiben { Editor(m: m).transition(.opacity) } else {
+                    GraphAnsicht(m: m, g: m.graph).transition(Bewegung.schub(.trailing))
+                } else if let c = m.code { CodeAnsicht(url: c).padding(.top, 52).transition(Bewegung.schub(.bottom)) } else {
+                    let seiten = m.modus == .seiten
                     HStack(spacing: 10) {
-                        Editor(m: m)
-                        Tisch(m: m).frame(minWidth: 420, idealWidth: 560, maxWidth: 640)
-                    }.padding(.trailing, 10).padding(.bottom, 10).padding(.top, 52).transition(.opacity)
+                        Editor(m: m).transaction { $0.animation = nil }   // springt nur, die Bewegung macht Rolle
+                        if seiten { Tisch(m: m).frame(minWidth: 420, idealWidth: 560, maxWidth: 640).transition(Bewegung.schub(.trailing)) }
+                    }.padding(.trailing, seiten ? 10 : 0).padding(.bottom, seiten ? 10 : 0).padding(.top, seiten ? 52 : 0)
+                    .background(Color(nsColor: Farbe.grund))   // gleitet mit: ohne etwas Bewegtes nimmt SwiftUI den Editor sofort weg
+                    .transition(Bewegung.schub(.leading))
                 }
                 Werkzeugleiste(m: m)
                 if m.verlauf { VerlaufPanel(m: m, v: m.verlaufModell).padding(.top, 56).padding(.trailing, 12).padding(.bottom, 12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing) }
             }
+            .padding(.leading, 8).clipped().padding(.leading, -8)   // bis zur Glaskante: ein weißes Blatt leuchtet sonst durch die Seitenleiste
         }
         .background(Color(nsColor: Farbe.grund)).ignoresSafeArea()
         .preferredColorScheme(ui.hell ? .light : .dark)

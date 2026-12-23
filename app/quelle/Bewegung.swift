@@ -13,6 +13,9 @@ enum Bewegung {
     static let gleitF = Feder(dauer: 0.42, bounce: 0.22)
     static let druckF = Feder(dauer: 0.3, bounce: 0.45)
 
+    static let rueckF = Feder(dauer: 0.36, bounce: 0.16)   // Nachrücken: Tabellenzeilen und der Text darunter laufen im selben Takt
+    static let markeF = Feder(dauer: 0.17, bounce: 0.08)   // Schreibmarke und Fokusrahmen
+
     private static func a(_ f: Feder) -> Animation { still ? .easeInOut(duration: 0.15) : .spring(duration: f.dauer, bounce: f.bounce) }
     static var auf: Animation { a(aufF) }
     static var zu: Animation { a(zuF) }
@@ -25,6 +28,9 @@ enum Bewegung {
             insertion: AnyTransition.offset(x: -10, y: -18).combined(with: .scale(scale: 0.9, anchor: .topLeading)).combined(with: .opacity).animation(auf.delay(Double(min(i, 12)) * 0.05)),
             removal: AnyTransition.offset(y: -10).combined(with: .opacity).animation(.easeIn(duration: 0.16)))
     }
+
+    /// Ansichten schieben sich als Ganzes herein und hinaus.
+    static func schub(_ kante: Edge) -> AnyTransition { still ? .opacity : .move(edge: kante) }
 
     /// Fortschritt 0...1 (mit Überschwung) einer Feder nach t Sekunden, für Bewegungen, die von Hand getaktet werden.
     static func wert(_ f: Feder, _ t: Double) -> Double {
@@ -75,19 +81,33 @@ final class Bildtakt: NSObject {
     func stopp() { link?.invalidate(); link = nil; ersatz?.invalidate(); ersatz = nil }
 }
 
-/// Ruft `schritt(dt)` je Bild, bis er false liefert.
-final class Antrieb {
-    private var t: Bildtakt?, zuletzt = 0.0
-    var laeuft: Bool { t != nil }
-    func los(_ schritt: @escaping (Double) -> Bool) {
-        guard t == nil || CACurrentMediaTime() - zuletzt > 0.5 else { return }   // Bildschirm abgezogen: Takt ist tot, neu starten
-        t?.stopp(); zuletzt = CACurrentMediaTime()
-        t = Bildtakt { [weak self] j in
-            guard let self else { return false }
-            let dt = min(max(j - self.zuletzt, 0), 0.05); self.zuletzt = j
-            if schritt(dt) { return true }
-            self.t = nil; return false
+/// Liegt nur während einer Bewegung über der Oberfläche und darf keine Klicks verschlucken.
+final class Abbild: NSView { override func hitTest(_ p: NSPoint) -> NSView? { nil } }
+
+/// Die alte Seite schiebt sich als Abbild hinaus, die neue kommt aus der Gegenrichtung nach. Richtung wie in der Seitenleiste.
+enum Seitenwechsel {
+    private static weak var alt: NSView?
+    static func los(_ s: NSScrollView, richtung: Int) {
+        alt?.removeFromSuperview()
+        guard let dach = s.superview, let rep = s.bitmapImageRepForCachingDisplay(in: s.bounds) else { return }
+        s.cacheDisplay(in: s.bounds, to: rep)
+        let b = Abbild(frame: s.frame); b.wantsLayer = true; b.layer?.contents = rep.cgImage
+        dach.addSubview(b, positioned: .above, relativeTo: s); alt = b
+        let v: CGFloat = (dach.isFlipped ? 1 : -1) * CGFloat(richtung) * 150, still = Bewegung.still
+        // Core Animation statt Handtakt: läuft weiter, während die neue Seite noch gestaltet wird, und AppKit rechnet nicht je Bild die Ziehflächen des Fensters neu
+        func blende(_ l: CALayer?, _ von: Double, _ nach: Double, ab: Double, _ dauer: Double) {
+            let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = von; a.toValue = nach; a.duration = dauer
+            a.beginTime = (l?.convertTime(CACurrentMediaTime(), from: nil) ?? 0) + ab; a.fillMode = .both
+            l?.add(a, forKey: "wechselBlende")
         }
+        func schiebe(_ l: CALayer?, _ f: Bewegung.Feder, _ von: CGFloat, _ nach: CGFloat) {
+            let a = Bewegung.ca(f, "transform.translation.y"); a.fromValue = von; a.toValue = nach; a.fillMode = .forwards
+            l?.add(a, forKey: "wechselSchub")
+        }
+        b.alphaValue = 0
+        blende(b.layer, 1, 0, ab: 0, 0.16); blende(s.layer, 0, 1, ab: 0.04, 0.14)
+        if !still { schiebe(b.layer, Bewegung.zuF, 0, -v); schiebe(s.layer, Bewegung.gleitF, v, 0) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak b] in b?.removeFromSuperview() }
     }
 }
 
@@ -106,7 +126,7 @@ struct Druck: ButtonStyle {
 enum Wipe {
     private static weak var offen: NSView?
     private static weak var ring: NSView?
-    static let feder = Bewegung.Feder(dauer: 0.7, bounce: 0.2)
+    static let feder = Bewegung.Feder(dauer: 0.5, bounce: 0.12)
 
     /// Anteil der Pixel mit Alpha < 255 (Diagnose, nur Test).
     static func transparenz(_ rep: NSBitmapImageRep) -> Double {
@@ -144,7 +164,7 @@ enum Wipe {
     static func los(_ win: NSWindow, mitte punkt: CGPoint, wechsel: () -> Void) {
         offen?.removeFromSuperview(); ring?.removeFromSuperview()
         guard let cv = win.contentView, let rahmen = cv.superview, let bild = schnappschuss(win) else { wechsel(); return }
-        let alt = NSView(frame: cv.frame); alt.wantsLayer = true
+        let alt = Abbild(frame: cv.frame); alt.wantsLayer = true
         alt.layer?.contents = bild; alt.layer?.contentsGravity = .resize; alt.layer?.contentsScale = win.backingScaleFactor
         rahmen.addSubview(alt, positioned: .above, relativeTo: cv); offen = alt
         wechsel()
@@ -167,7 +187,7 @@ enum Wipe {
             let a = Bewegung.ca(feder, "path"); a.fromValue = pfad(18); a.toValue = pfad(r)
             maske.add(a, forKey: "wipe")
             // Lichtring am Rand: heller Rand mit weichem Schein (physikalisch: Kante der Linse)
-            let rv = NSView(frame: alt.frame); rv.wantsLayer = true; rahmen.addSubview(rv, positioned: .above, relativeTo: alt); ring = rv
+            let rv = Abbild(frame: alt.frame); rv.wantsLayer = true; rahmen.addSubview(rv, positioned: .above, relativeTo: alt); ring = rv
             let l = CAShapeLayer(); l.frame = rv.bounds; l.fillColor = nil; l.lineWidth = 1.5
             let neuHell = UI.s.hell
             l.strokeColor = (neuHell ? NSColor.black.withAlphaComponent(0.35) : NSColor.white.withAlphaComponent(0.75)).cgColor

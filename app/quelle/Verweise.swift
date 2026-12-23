@@ -4,7 +4,9 @@ import AppKit
 
 enum Verweise {
     static let schluessel = NSAttributedString.Key("heftVerweis")
-    private static var namen: [Name] = []
+    private static var namen: [Name] = [] { didSet { nachEnde = Dictionary(grouping: namen) { ende($0.falte) } } }
+    private static var nachEnde: [String: [Name]] = [:]   // nach letztem Pfadteil: sonst ginge jeder Verweis alle Seiten durch
+    private static func ende(_ s: String) -> String { s.lastIndex(of: "/").map { String(s[s.index(after: $0)...]) } ?? s }
 
     nonisolated static func falte(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).replacingOccurrences(of: "ß", with: "ss") }
     static func ordnerVon(_ rel: String) -> String { rel.contains("/") ? String(rel[..<rel.lastIndex(of: "/")!]) : "" }
@@ -45,8 +47,10 @@ enum Verweise {
     static func loese(_ ziel: String) -> String? {
         var z = falte(ziel.trimmingCharacters(in: .whitespaces)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         if z.hasSuffix(".md") { z.removeLast(3) }
-        let t = namen.filter { $0.falte == z || $0.falte.hasSuffix("/" + z) }
-        return (t.first { ordnerVon($0.rel) == ordner } ?? t.first)?.rel
+        let t = (nachEnde[ende(z)] ?? []).filter { $0.falte == z || $0.falte.hasSuffix("/" + z) }
+        guard t.count > 1 else { return t.first?.rel }
+        let hier = ordner
+        return (t.first { ordnerVon($0.rel) == hier } ?? t.first)?.rel
     }
 
     /// Kürzester eindeutiger Name für `[[...]]`.

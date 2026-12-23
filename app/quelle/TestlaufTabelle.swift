@@ -142,12 +142,59 @@ enum TestlaufTabelle {
         befehl(tv.tabellenAnsichten[0], tv.tabellenAnsichten[0].felder[0][0], #selector(NSResponder.moveUp(_:)))
         pruefe("Hoch am Seitenanfang: Leerzeile davor", tv.string.hasPrefix("\n| a |") && tv.selectedRange().location == 0)
 
+        // 6b. Menü, Duplizieren, Verschieben, Ausrichten, Ziehen, Löschen
+        let klein = "Vor\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nNach\n"
+        func umTab(_ z: String) -> String { "Vor\n\n" + z + "\n\nNach\n" }
+        func ta() -> TabellenAnsicht { tv.tabellenAnsichten[0] }
+        await setze(klein)
+        let alle = ta().menue(1, 0)?.items.map(\.title) ?? []
+        pruefe("Rechtsklick-Menü kann Zeile, Spalte und Tabelle löschen", [T("Zeile löschen", "Delete Row"), T("Spalte löschen", "Delete Column"), T("Tabelle löschen", "Delete Table")].allSatisfy(alle.contains))
+        let system = NSMenu(); system.addItem(withTitle: "Kopieren", action: nil, keyEquivalent: "")
+        let beide = ta().felder[1][0].textView(NSTextView(), menu: system, for: NSEvent(), at: 0)?.items.map(\.title) ?? []
+        pruefe("Beim Tippen: Tabellenbefehle vor dem Textmenü", beide.first == T("Zeile darüber einfügen", "Insert Row Above") && beide.last == "Kopieren")
+        ta().dupliziere(.zeile, 1); gruppe()
+        pruefe("Zeile duplizieren", hat(umTab("| A | B |\n| --- | --- |\n| 1 | 2 |\n| 1 | 2 |\n| 3 | 4 |")))
+        await setze(klein); ta().verschiebe(.zeile, 2, 1); gruppe()
+        pruefe("Zeile verschieben", hat(umTab("| A | B |\n| --- | --- |\n| 3 | 4 |\n| 1 | 2 |")))
+        await setze(klein); ta().verschiebe(.spalte, 0, 1); gruppe()
+        pruefe("Spalte verschieben", hat(umTab("| B | A |\n| --- | --- |\n| 2 | 1 |\n| 4 | 3 |")))
+        await setze(klein); ta().menue(nil, 1)?.items.first { $0.submenu != nil }?.submenu.map { ta().menuPunkt($0.items[2]) }; gruppe()
+        pruefe("Spalte rechtsbündig", hat(umTab("| A | B |\n| --- | ---: |\n| 1 | 2 |\n| 3 | 4 |")) && ta().felder[1][1].alignment == .right)
+        ta().dupliziere(.spalte, 1); gruppe()
+        pruefe("Spalte duplizieren nimmt Ausrichtung mit", hat(umTab("| A | B | B |\n| --- | ---: | ---: |\n| 1 | 2 | 2 |\n| 3 | 4 | 4 |")))
+        await setze(klein); await t.warte(0.6)
+        ta().ziehBeginn(.zeile, 1); ta().ziehe(um: 30); await t.warte(0.2); ta().ziehEnde(); gruppe(); await t.warte(0.8)
+        pruefe("Zeile ziehen", hat(umTab("| A | B |\n| --- | --- |\n| 3 | 4 |\n| 1 | 2 |")))
+        pruefe("nach dem Ziehen liegt alles, nichts bleibt gehoben", ta().felder[2][0].frame.minY == 2 * Tab.zeilenhoehe + 7 && ta().felder.joined().allSatisfy { $0.alphaValue == 1 })
+        ta().ziehBeginn(.zeile, 1); ta().ziehe(um: 4); ta().ziehEnde(); await t.warte(0.8)
+        pruefe("kaum gezogen: nichts ändert sich", hat(umTab("| A | B |\n| --- | --- |\n| 3 | 4 |\n| 1 | 2 |")) && ta().felder.joined().allSatisfy { $0.alphaValue == 1 })
+        ta().tabelleLoeschen(); gruppe(); await t.warte(0.6)
+        pruefe("Tabelle löschen", hat("Vor\n\n\nNach\n") && tv.tabellenAnsichten.isEmpty)
+        pruefe("Abbilder sind weggeräumt", tv.leben.nachruecker == nil)
+
+        // 6c. Nachrücken: die Schnittkante liegt genau unter dem geänderten Absatz, auch vor einer Tabelle
+        await setze("Ein **fetter** Absatz.\n- [ ] Milch\n\n" + klein + "\nNach\n"); await t.warte(0.5)
+        func ort(_ s: String) -> Int { (tv.string as NSString).range(of: s).location }
+        a.fenster.makeFirstResponder(tv); tv.setSelectedRange(NSRange(location: ort("Milch"), length: 0)); await t.warte(0.5)
+        if let k = tv.gestaltung.kaestchen.first { tv.umschalten(k); gruppe() }
+        pruefe("Abhaken verschiebt nichts, also auch kein Abbild", tv.leben.nachruecker == nil)
+        await t.warte(0.8)
+        tv.setSelectedRange(NSRange(location: ort("Milch") + 5, length: 0)); await t.warte(0.4)
+        tv.insertNewline(nil); gruppe()
+        let kante = tv.leben.nachruecker?.frame.minY
+        await t.warte(0.8)
+        let soll = tv.rect(NSRange(location: ort("Milch") + 5 + 7, length: 1))?.maxY
+        pruefe("Return: Schnittkante \(kante ?? -1) am Ende der neuen Zeile \(soll ?? -1)", kante != nil && soll != nil && abs(kante! - soll!) < 1.5)
+
+        ta().fokus(1, 0)
+        pruefe("Marke in der Zelle ist schwarzweiß, nicht im Systemblau", (ta().felder[1][0].currentEditor() as? NSTextView)?.insertionPointColor == Farbe.nt())
+
         // 7. Bilder
         await setze(basis + "\n\n" + String(repeating: "Füllzeile.\n\n", count: 3))
         tv.setSelectedRange(NSRange(location: 0, length: 0))
         UI.s.setze(hell: false, fenster: a.fenster, animiert: false)
         let b0 = tv.tabellenAnsichten[0]
-        b0.rechts.alphaValue = 1; b0.unten.alphaValue = 1
+        b0.zeigeKnoepfe(true); b0.zeigeGriffe((1, 0))
         tv.scroll(NSPoint(x: 0, y: max(0, b0.frame.minY - 120)))
         await t.warte(0.4)
         t.bild("tabelle.png")
@@ -160,7 +207,7 @@ enum TestlaufTabelle {
         if let e = Slash.eintraege.first(where: { $0.name == "Tabelle" }) { Slash.waehle(e) }
         gruppe(); await t.warte(0.5)
         pruefe("Tabelle oben: Leerzeile davor", tv.string.hasPrefix("\n|"))
-        pruefe("Tabelle oben: Raster unter dem Kopf", (tv.tabellenAnsichten.first?.frame.minY ?? 0) >= tv.textContainerInset.height - 8)
+        pruefe("Tabelle oben: Raster unter dem Kopf", (tv.tabellenAnsichten.first?.frame.minY ?? 0) + TabellenAnsicht.luft >= tv.textContainerInset.height - 8)
         print(ok ? "ALLES OK" : "FEHLGESCHLAGEN")
         exit(ok ? 0 : 1)
     }

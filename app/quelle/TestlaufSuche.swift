@@ -55,6 +55,10 @@ enum TestlaufSuche {
         pruefe("Wasser: Name zuerst, dann Inhalt (max 30)", wa.first?.name == "Wasser" && wa.count == 5)
         let s = Suche.funde.last!.ausschnitt?.string ?? ""
         pruefe("Ausschnitt ohne Markdown-Zeichen", !s.contains("*") && !s.contains("- ") && s.lowercased().contains("zelle"))
+        func aus(_ zeile: String, _ q: String) -> String { let t = zeile as NSString; return Suche.ausschnitt(t, t.range(of: q)).string }
+        pruefe("Verweis im Ausschnitt: nur sein Text", aus("Siehe [[Bio/Zelle|Zelle]] und [[Bio/Kern|Kern]] heute", "heute") == "Siehe Zelle und Kern heute" && aus("Heute [[Bio/Zelle|die Zelle]]", "Heute") == "Heute die Zelle")
+        pruefe("Treffer im Verweisziel: nur das Ziel", aus("Siehe [[Bio/Zelle|die Einheit]], ok", "Zelle") == "Siehe Bio/Zelle, ok")
+        pruefe("Treffer mitten im Wort bleibt zusammen", aus("- Salzsäure | stark", "säure") == "Salzsäure  stark")
         pruefe("Ordner als Pfad", Suche.funde.first?.pfad == "Biologie")
 
         Suche.setze("atmung")
@@ -106,7 +110,7 @@ enum TestlaufSuche {
         var getroffen: NSView?
         func maus(_ typ: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) {
             let p = sch.convert(NSPoint(x: x + Schieber.rand, y: y), to: nil)
-            let e = NSEvent.mouseEvent(with: typ, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: f.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+let e = NSEvent.mouseEvent(with: typ, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: f.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
             if typ == .leftMouseDown { getroffen = f.contentView!.hitTest(f.contentView!.superview!.convert(p, from: nil)) }
             switch typ { case .leftMouseDown: getroffen?.mouseDown(with: e); case .leftMouseDragged: getroffen?.mouseDragged(with: e); default: getroffen?.mouseUp(with: e) }
         }

@@ -1,6 +1,7 @@
 // HEFT_TEST=tasten: echte Tastenereignisse über die Ereignisschlange (wie die Tastatur), nicht Methodenaufrufe.
 // Prüft Tastenbelegung, Menükürzel und Monitore zusammen. Immer mit Wegwerf-Tresor starten.
 import AppKit
+import SwiftUI
 
 enum TestlaufTasten {
     static func versuche(_ a: App) async -> Bool {
@@ -100,6 +101,12 @@ enum TestlaufTasten {
         pruefe("⌘G Graph an", m.modus == .graph)
         await taste(5, "g", .command)
         pruefe("⌘G Graph aus", m.modus == .schreiben)
+        for pause in [0.05, 0.15, 0.3] {   // zurück, während der Text noch hinausgleitet
+            withAnimation(Bewegung.gleit) { m.modus = .graph }; await t.warte(pause); withAnimation(Bewegung.gleit) { m.modus = .schreiben }; await t.warte(1.2)
+            func rollen(_ v: NSView) -> [Rolle] { (v as? Rolle).map { [$0] } ?? v.subviews.flatMap(rollen) }
+            let r = rollen(a.fenster.contentView!)
+            pruefe("Graph an und nach \(pause) s zurück: Text steht wieder da", r.count == 1 && r[0].contentView.alphaValue == 1 && !r[0].subviews.contains { $0 is Abbild } && r[0].visibleRect.contains(r[0].bounds))
+        }
         await taste(18, "1", .command)
         pruefe("⌘1 Schreiben", m.modus == .schreiben)
 

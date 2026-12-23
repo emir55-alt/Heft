@@ -60,6 +60,13 @@ enum TestlaufB {
             tv.insertText("a/b", replacementRange: tv.selectedRange())
             pruefe("\"/\" mitten im Wort öffnet nichts", !Slash.offen)
         } else {
+            // Cursor schon vor der Seitenansicht gesetzt: die Markierung muss ihn kennen. Neu geöffnete Seite: ganz oben, Titel unter der Kopfleiste
+            if let tv = t.findeText(a.fenster.contentView!), let s = tv.enclosingScrollView {
+                for _ in 0..<2 { a.heft.oeffne(a.heft.seite!); await t.warte(0.4) }
+                pruefe("Neu geöffnete Seite steht ganz oben (\(s.contentView.bounds.minY))", abs(s.contentView.bounds.minY + s.contentInsets.top) < 1)
+                tv.setSelectedRange((tv.string as NSString).range(of: "Birne")); await t.warte(0.1)
+                pruefe("Cursor vor dem Öffnen der Seitenansicht bekannt", Markierung.eins.cursor > 0)
+            }
             a.heft.modus = .seiten
             _ = await t.bis(15) { !a.heft.vorschau.bilder.isEmpty && !Markierung.eins.bloecke.isEmpty }
             await t.warte(0.5)

@@ -18,15 +18,20 @@ final class Stapel: NSView {
             guard i < bilder.count else { continue }
             guard let m = marke, m.seite == i + 1 else { v.image = bilder[i]; continue }
             let o = bilder[i], eng = Self.eng(m.rect, in: o)
-            v.image = NSImage(size: o.size, flipped: true) { r in
-                o.draw(in: r, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
-                NSGraphicsContext.current?.compositingOperation = .multiply
-                NSColor(white: 0.92, alpha: 1).setFill()
-                let b = NSRect(x: eng.minX * r.width, y: eng.minY * r.height, width: eng.width * r.width, height: eng.height * r.height).insetBy(dx: -4, dy: -3)
-                NSBezierPath(roundedRect: b, xRadius: 2, yRadius: 2).fill()
-                return true
-            }
+            v.image = Self.markiert(o, eng)
         }
+    }
+    /// Einmal in die vollen Pixel gemalt: als Zeichenblock (NSImage mit Handler) liefe das in jedem Bild einer Größenänderung neu.
+    static func markiert(_ o: NSImage, _ eng: NSRect) -> NSImage {
+        guard let cg = o.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let c = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0, space: cg.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return o }
+        let w = CGFloat(cg.width), h = CGFloat(cg.height), k = w / max(1, o.size.width)
+        c.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        c.setBlendMode(.multiply); c.setFillColor(CGColor(gray: 0.92, alpha: 1))
+        c.addPath(CGPath(roundedRect: CGRect(x: eng.minX * w, y: (1 - eng.maxY) * h, width: eng.width * w, height: eng.height * h).insetBy(dx: -4 * k, dy: -3 * k), cornerWidth: 2 * k, cornerHeight: 2 * k, transform: nil))
+        c.fillPath()
+        return c.makeImage().map { NSImage(cgImage: $0, size: o.size) } ?? o
     }
     /// Kern liefert nur Blockanfang und -ende grob: auf die tatsächlich bedruckten Pixel im Rechteck zuschneiden.
     static func eng(_ r: NSRect, in img: NSImage) -> NSRect {

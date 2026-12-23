@@ -32,8 +32,8 @@ enum TestlaufGross {
         guard seiten.count > 2 else { return }
         print("gross: Maßstab \(a.fenster.backingScaleFactor), größte Seite \(groesse(seiten[0]) / 1000) kB")
         // Arbeit des Hauptthreads je Durchlauf in CPU-Zeit: über 8,3 ms fällt bei 120 Hz ein Bild aus. CPU-Zeit statt Uhr, damit andere Programme die Messung nicht verfälschen.
-        // HEFT_NUR="Rollen": diese Aktion achtmal hintereinander, zum Profilieren mit `sample`
-        let nur = ProcessInfo.processInfo.environment["HEFT_NUR"]
+        // HEFT_NUR="-> Seiten;-> Schreiben": nur diese Aktionen, sechs Runden, zum Profilieren mit `sample`
+        let nur = ProcessInfo.processInfo.environment["HEFT_NUR"]?.components(separatedBy: ";")
         // Instruktionen des ganzen Prozesses: unabhängig von Takt und Kernwahl, zum Vergleich zweier Stände auf einem beschäftigten Mac
         func befehle() -> Double {
             var i = rusage_info_v4()
@@ -41,7 +41,7 @@ enum TestlaufGross {
             return Double(i.ri_instructions) / 1e6
         }
         func miss(_ n: String, _ dauer: Double = 1.2, _ f: () -> Void) async {
-            for _ in 0..<(nur == n ? 8 : 1) { await einmal(n, dauer, f) }
+            if nur?.contains(n) ?? true { await einmal(n, dauer, f) }
         }
         func einmal(_ n: String, _ dauer: Double, _ f: () -> Void) async {
             print("beginnt \(n)"); fflush(stdout)
@@ -58,6 +58,8 @@ enum TestlaufGross {
             print(String(format: "ruckler %@: längste Arbeit %5.1f ms, %3d von %3d Durchläufen über 8,3 ms, zusammen %4.0f ms CPU, %5.0f Mio. Befehle", n.padding(toLength: 18, withPad: " ", startingAt: 0), max, zuLang, laeufe, summe, befehle() - bef))
         }
         func ms(_ f: () -> Void) -> Double { let t0 = CACurrentMediaTime(); f(); return (CACurrentMediaTime() - t0) * 1000 }
+        if nur != nil { m.waehle(seiten[0]); await t.warte(1) }
+        for _ in 0..<(nur == nil ? 1 : 6) {
         await miss("große Seite") { m.waehle(seiten[0]) }
         await miss("Ruhe") {}
         if let tv = t.findeText(a.fenster.contentView!), let s = tv.enclosingScrollView {
@@ -77,10 +79,12 @@ enum TestlaufGross {
         await miss("Graph Ruhe") {}
         await miss("Graph zoomen") { Bewegung.takte(1, { z in m.graph.zoome(z < 0.5 ? 1.02 : 0.98, um: CGPoint(x: 400, y: 300)) }) }
         await miss("Graph -> Schreiben") { withAnimation(Bewegung.gleit) { m.modus = .schreiben } }
-        if let o = ProcessInfo.processInfo.environment["HEFT_OUT"], let c = Wipe.schnappschuss(a.fenster) { try? NSBitmapImageRep(cgImage: c).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: o + "/abbild.png")) }
+        if nur == nil, let o = ProcessInfo.processInfo.environment["HEFT_OUT"], let c = Wipe.schnappschuss(a.fenster) { try? NSBitmapImageRep(cgImage: c).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: o + "/abbild.png")) }
         await miss("hell/dunkel") { UI.s.setze(hell: !UI.s.hell, fenster: a.fenster, animiert: true) }
         await miss("dunkel/hell") { UI.s.setze(hell: !UI.s.hell, fenster: a.fenster, animiert: true) }
         await miss("andere Seite") { m.waehle(seiten[1]) }
         await miss("kleine Seite") { m.waehle(seiten[seiten.count / 2]) }
+        }
+        if nur != nil { exit(0) }
     }
 }

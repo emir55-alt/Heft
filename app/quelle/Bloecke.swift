@@ -131,7 +131,7 @@ extension Textansicht {
     func blockRect(_ i: Int) -> NSRect? {
         let bl = bloecke()
         guard bl.indices.contains(i) else { return nil }
-        if let t = tabellenAnsichten.first(where: { $0.bereich.location == bl[i].location }) { return t.frame }
+        if let t = tabellenAnsichten.first(where: { $0.bereich.location == bl[i].location }) { return t.convert(NSRect(x: 0, y: 0, width: t.tabellenbreite, height: t.tabellenhoehe), to: self) }
         guard let r = rect(bl[i]) else { return nil }
         return NSRect(x: textContainerOrigin.x - 4, y: r.minY - 4, width: bounds.width - 2 * textContainerOrigin.x + 8, height: r.height + 8)
     }
@@ -236,6 +236,9 @@ extension Textansicht {
         guard n != bz.hover else { return }
         for i in [bz.hover, n] { if let i, let g = griffRect(i) { setNeedsDisplay(g.insetBy(dx: -4, dy: -4)) } }
         bz.hover = n
+        guard n != nil, !Bewegung.still else { return }
+        leben.griffZeit = CACurrentMediaTime()
+        Bewegung.takte(0.35, { [weak self] _ in if let self, let h = self.bz.hover, let g = self.griffRect(h) { self.setNeedsDisplay(g.insetBy(dx: -6, dy: -6)) } })
     }
 
     override func mouseMoved(with e: NSEvent) {
@@ -382,8 +385,8 @@ extension Textansicht {
 
     /// Vor dem Text: Flächen der Hinweise und des gezogenen Blocks.
     func zeichneBloeckeUnten() {
-        let s = string as NSString
-        for h in gestaltung.hinweise where NSMaxRange(h.ganz) <= s.length {
+        let s = string as NSString, nah = sichtnah
+        for h in gestaltung.hinweise where NSMaxRange(h.ganz) <= s.length && nah.trifft(h.ganz) {
             guard let r = rect(h.ganz) else { continue }
             let p = NSBezierPath(roundedRect: NSRect(x: textContainerOrigin.x + 0.5, y: r.minY - 6, width: bounds.width - 2 * textContainerOrigin.x - 1, height: r.height + 12), xRadius: 8, yRadius: 8)
             Farbe.nt(0.05).setFill(); p.fill()
@@ -394,8 +397,8 @@ extension Textansicht {
 
     /// Nach dem Text: Symbole, Pfeile, Trennlinien, Code-Etikett, Griff, Einfügelinie.
     func zeichneBloeckeOben() {
-        let s = string as NSString, x0 = textContainerOrigin.x, breite = bounds.width - 2 * x0
-        for h in gestaltung.hinweise where NSMaxRange(h.ganz) <= s.length {
+        let s = string as NSString, x0 = textContainerOrigin.x, breite = bounds.width - 2 * x0, nah = sichtnah
+        for h in gestaltung.hinweise where NSMaxRange(h.ganz) <= s.length && nah.trifft(h.kopf) {
             guard let r = rect(h.kopf) else { continue }
             if h.toggle {
                 let o = Hinweise.offenheit(h.kopf.location, offen: h.offen)
@@ -407,12 +410,12 @@ extension Textansicht {
             bild(symbol(Hinweise.symbol(h.typ), Farbe.nt(0.8), 14), mitte: NSPoint(x: x0 + (h.toggle ? 38 : 20), y: r.midY))
         }
         let para = s.paragraphRange(for: NSRange(location: min(selectedRange().location, s.length), length: 0))
-        for l in gestaltung.linien where NSMaxRange(l) <= s.length && !NSLocationInRange(l.location, para) {
+        for l in gestaltung.linien where NSMaxRange(l) <= s.length && nah.trifft(l) && !NSLocationInRange(l.location, para) {
             guard let r = rect(l) else { continue }
             Farbe.nt(0.25).setFill(); NSRect(x: x0 + 5, y: r.midY - 0.5, width: breite - 10, height: 1).fill()
         }
         let etikett = Self.codeEtikett
-        for c in gestaltung.codebloecke where NSMaxRange(c) <= s.length {
+        for c in gestaltung.codebloecke where NSMaxRange(c) <= s.length && nah.trifft(c) {
             zeichneKopieren(c)
             let sprache = codeSprache(c)
             guard !sprache.isEmpty, let r = rect(c) else { continue }
@@ -427,7 +430,10 @@ extension Textansicht {
         }
         if let h = bz.hover, let g = griffRect(h) {
             Farbe.nt(bz.quelle == nil ? 0.45 : 0.9).setFill()
-            for sp in 0..<2 { for z in 0..<3 { NSBezierPath(ovalIn: NSRect(x: g.midX - 4.5 + CGFloat(sp) * 6, y: g.midY - 7.5 + CGFloat(z) * 6, width: 3, height: 3)).fill() } }
+            let t = CACurrentMediaTime() - leben.griffZeit
+            skaliert(Bewegung.still || t > 0.35 ? 1 : Bewegung.wert(Bewegung.druckF, t), um: NSPoint(x: g.midX, y: g.midY)) {
+                for sp in 0..<2 { for z in 0..<3 { NSBezierPath(ovalIn: NSRect(x: g.midX - 4.5 + CGFloat(sp) * 6, y: g.midY - 7.5 + CGFloat(z) * 6, width: 3, height: 3)).fill() } }
+            }
         }
     }
 

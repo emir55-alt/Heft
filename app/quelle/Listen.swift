@@ -47,6 +47,7 @@ extension Textansicht {
         let ort = z.anfang + l.einzug + l.marker.utf16.count + 2, a = selectedRange()   // Zeichen in "[ ]"
         let zu = (string as NSString).substring(with: NSRange(location: ort, length: 1)) == " "
         tausche(NSRange(location: ort, length: 1), zu ? "x" : " ", cursor: a.location)
+        poppe(ort - 1)
     }
 
     /// Gehört die Zeile zu einer Hinweis-Box? (Zitatzeilen darüber bis zur Kopfzeile "> [!typ]")

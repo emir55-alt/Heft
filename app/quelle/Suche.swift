@@ -173,11 +173,17 @@ enum Suche {
     static func ausschnitt(_ t: NSString, _ r: NSRange) -> NSAttributedString {
         let z = t.lineRange(for: r)
         func reinige(_ s: String) -> String { String(s.filter { !"#*_`>|[]!~".contains($0) }).replacingOccurrences(of: "\n", with: " ") }
-        var vor = reinige(t.substring(with: NSRange(location: z.location, length: r.location - z.location)))
+        func ersetzt(_ s: String, _ muster: String, _ durch: String) -> String { s.replacingOccurrences(of: muster, with: durch, options: .regularExpression) }
+        // [[Ziel|Text]] zeigt nur den Text; steht der Treffer im Ziel, nur das Ziel
+        let ziel = "\\[\\[[^\\]|\\n]*"
+        let vorRoh = t.substring(with: NSRange(location: z.location, length: r.location - z.location))
+        var nachRoh = t.substring(with: NSRange(location: NSMaxRange(r), length: NSMaxRange(z) - NSMaxRange(r)))
+        if vorRoh.range(of: ziel + "$", options: .regularExpression) != nil { nachRoh = ersetzt(nachRoh, "^([^\\]|\\n]*)\\|[^\\]\\n]*", "$1") }
+        var vor = reinige(ersetzt(vorRoh, ziel + "\\|", ""))
         vor = vor.replacingOccurrences(of: "^\\s*([-+]|\\d+\\.)\\s", with: "", options: .regularExpression)
-        let nach = reinige(t.substring(with: NSRange(location: NSMaxRange(r), length: NSMaxRange(z) - NSMaxRange(r))))
-        let tr = vor.trimmingCharacters(in: .whitespaces)
-        let a = NSMutableAttributedString(string: (tr.count > 24 ? "…" + tr.suffix(24) : tr) + (tr.isEmpty ? "" : " "), attributes: [.font: NSFont.systemFont(ofSize: 13)])
+        let nach = reinige(ersetzt(nachRoh, ziel + "\\|", ""))
+        let tr = ersetzt(vor, "^\\s+", "")
+        let a = NSMutableAttributedString(string: (tr.count > 24 ? "…" + tr.suffix(24) : tr), attributes: [.font: NSFont.systemFont(ofSize: 13)])
         a.append(NSAttributedString(string: t.substring(with: r), attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .bold)]))
         a.append(NSAttributedString(string: nach.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression), attributes: [.font: NSFont.systemFont(ofSize: 13)]))
         return a

@@ -30,6 +30,21 @@ enum Demo {
             if ProcessInfo.processInfo.environment["HEFT_OUT"] != nil { t.bild("galaxie-zoom.png") }
             await t.warte(3); log("fertig"); return true
         }
+        if let name = ProcessInfo.processInfo.environment["HEFT_DEMO_README"] {   // Zustände für die README-Bilder, je 3 s; Wert = Name der Seite
+            guard let k = t.suche(m.baum, name), let tv = t.findeText(a.fenster.contentView!) else { print("DEMO abgebrochen: keine Seite \(name)"); exit(2) }
+            UI.s.setze(hell: true, fenster: a.fenster, animiert: false); m.waehle(k); await t.warte(0.6)
+            m.modus = .seiten; _ = await t.bis(15) { !m.vorschau.bilder.isEmpty }; await t.warte(1.5)
+            log("seiten"); await t.warte(3)
+            UI.s.setze(hell: false, fenster: a.fenster, animiert: false); m.modus = .schreiben; await t.warte(1.5)
+            log("suche"); Suche.zeige(a); Suche.setze(ProcessInfo.processInfo.environment["HEFT_DEMO_SUCHE"] ?? name); await t.warte(3); Suche.schliesse(); await t.warte(0.6)
+            log("tabelle"); if let tab = tv.tabellenAnsichten.first { tab.zeigeKnoepfe(true); tab.zeigeGriffe((1, 0)) }; await t.warte(3)
+            log("slash"); a.fenster.makeFirstResponder(tv)
+            let ende = NSRange(location: NSMaxRange((tv.string as NSString).lineRange(for: NSRange(location: 0, length: 0))), length: 0)
+            tv.setSelectedRange(ende); tv.insertText("\n/", replacementRange: ende); await t.warte(3)
+            Slash.schliesse()
+            m.modus = .graph; await t.warte(3)
+            log("graph"); await t.warte(3); log("fertig"); return true
+        }
         if ProcessInfo.processInfo.environment["HEFT_DEMO_PFLEGE"] == "1" {   // ⌘F-Leiste, ⌘B, Umbenennen mit Verweisen im sichtbaren Fenster, Pausen für Aufnahmen
             let w = Tresor.wurzel, fm = FileManager.default
             try? fm.createDirectory(at: w.appendingPathComponent("Fach"), withIntermediateDirectories: true)
@@ -85,6 +100,20 @@ enum Demo {
         log("tabelle-zeile")
         if let tab = tv.tabellenAnsichten.min(by: { $0.frame.minY < $1.frame.minY }) { tab.zeigeKnoepfe(true); await t.warte(0.5); tab.zeileEinfuegen(tab.tab.zeilen.count) }
         gruppe(); await t.warte(1.2)
+        if let tab = tv.tabellenAnsichten.min(by: { $0.frame.minY < $1.frame.minY }) {
+            tab.zeigeGriffe((1, 0)); await t.warte(0.5)
+            log("tabelle-ziehen"); tab.ziehBeginn(.zeile, 1)
+            for i in 0...30 { tab.ziehe(um: CGFloat(i) * 1.4); await t.warte(0.016) }
+            await t.warte(0.3); tab.ziehEnde(); gruppe(); await t.warte(1.0)
+            log("tabelle-weg"); tab.zeileLoeschen(1); gruppe(); await t.warte(1.0)
+            log("tabelle-tab"); for i in 0..<3 { tab.fokus(0, i); await t.warte(0.3) }
+            tab.verlasse(unten: true)
+        }
+        a.fenster.makeFirstResponder(tv); tv.setSelectedRange(NSRange(location: min(NSMaxRange(absatz), (tv.string as NSString).length), length: 0)); await t.warte(0.4)
+        log("return"); tv.insertNewline(nil); gruppe(); await t.warte(0.8)
+        log("aufgabe"); for c in "- [ ] Milch" { tv.insertText(String(c), replacementRange: tv.selectedRange()); await t.warte(0.05) }
+        gruppe(); await t.warte(0.6)
+        if let k = tv.gestaltung.kaestchen.first(where: { NSLocationInRange($0.location, (tv.string as NSString).paragraphRange(for: tv.selectedRange())) }) { log("haken"); tv.umschalten(k); gruppe(); await t.warte(0.9) }
 
         if let cv = a.fenster.contentView, let rep = cv.bitmapImageRepForCachingDisplay(in: cv.bounds) { cv.cacheDisplay(in: cv.bounds, to: rep); print(String(format: "DEMO diagnose: Roh-Schnappschuss %.0f %% transparent (Glas fehlt)", Wipe.transparenz(rep) * 100)) }
         log("hell"); UI.s.setze(hell: true, fenster: a.fenster, animiert: true); await t.warte(1.6)
@@ -93,6 +122,7 @@ enum Demo {
         log("seiten-modus"); withAnimation(Bewegung.gleit) { m.modus = .seiten }; _ = await t.bis(15) { !m.vorschau.bilder.isEmpty }; await t.warte(1.5)
         log("graph-modus"); withAnimation(Bewegung.gleit) { m.modus = .graph }; await t.warte(2.5)
         log("zurueck"); withAnimation(Bewegung.gleit) { m.modus = .schreiben }; await t.warte(1.0)
+        log("graph-hin-her"); withAnimation(Bewegung.gleit) { m.modus = .graph }; await t.warte(0.12); withAnimation(Bewegung.gleit) { m.modus = .schreiben }; await t.warte(1.2)
         if let d = ProcessInfo.processInfo.environment["HEFT_DOCX"] {
             log("word"); await m.wordVorlage(URL(fileURLWithPath: d)); await t.warte(1.5)
             if let neu = m.seite { try? "# Textinterpretation\n\nBei dem vorliegenden Text handelt es sich um eine Kurzgeschichte. Der Text ist im Blocksatz mit eineinhalbfachem Zeilenabstand gesetzt, so wie in der Word-Vorlage, mit Rand rechts 4,5 cm.\n\nZweiter Absatz nach einer Leerzeile, wie in der Vorlage.".write(to: neu, atomically: true, encoding: .utf8); m.oeffne(neu) }

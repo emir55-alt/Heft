@@ -1,6 +1,7 @@
 // EINE TextKit-2-Textansicht. Die Datei bleibt reines Markdown: gestaltet werden nur Attribute.
 import SwiftUI
 import AppKit
+import Combine
 
 final class Textansicht: NSTextView {
     @objc func fett(_ sender: Any?) { umschliesse("**") }
@@ -42,6 +43,7 @@ final class Textansicht: NSTextView {
     var neuGestalten: (() -> Void)?
     var tabellenAnsichten: [TabellenAnsicht] = []
     let bz = BlockZustand()
+    let leben = Lebenszustand()
     var umleiten = true          // aus: Cursor darf (programmatisch) in einer Tabellenzeile stehen
     var schreibtTabelle = false  // Raster schreibt gerade in den Text
 
@@ -51,7 +53,11 @@ final class Textansicht: NSTextView {
         let oben: CGFloat = kopfansicht == nil ? 40 : 36 + Self.kopfhoehe + 12
         if textContainerInset.width != rand || textContainerInset.height != oben { textContainerInset = NSSize(width: rand, height: oben) }
         let b = s.width - 2 * rand - 10
-        if s.width > 200, abs(Bilder.breite - b) > 0.5 { Bilder.breite = b; DispatchQueue.main.async { self.neuGestalten?() } }
+        if s.width > 200, abs(Bilder.breite - b) > 0.5 {
+            Bilder.breite = b
+            // Nur Bilder und Tabellen reservieren Platz nach der Breite; bei reinem Text bricht TextKit selbst um
+            if !gestaltung.bildreihen.isEmpty || !gestaltung.tabellen.isEmpty { DispatchQueue.main.async { self.neuGestalten?() } }
+        }
         if !tabellenAnsichten.isEmpty { ordneTabellen() }
         // Beim Rollen ändert sich ständig die geschätzte Höhe: SwiftUI nur bei echter Änderung neu setzen lassen
         let k = NSRect(x: rand + 5, y: 36, width: max(100, s.width - 2 * rand - 10), height: Self.kopfhoehe)
@@ -72,13 +78,20 @@ final class Textansicht: NSTextView {
         rect(r).map { NSRect(x: $0.minX + ($0.width - 16) / 2 - 2, y: $0.midY - 8, width: 16, height: 16) }
     }
 
-    override func layout() { super.layout(); rahmenNachfuehren(); rueckPosition() }
+    override func layout() { super.layout(); rahmenNachfuehren(); rueckPosition(); markeNachfuehren(sofort: true) }
+    override func shouldChangeText(in r: NSRange, replacementString t: String?) -> Bool {
+        guard super.shouldChangeText(in: r, replacementString: t) else { return false }
+        if t != nil { merkeLage(r) }
+        return true
+    }
+    override func becomeFirstResponder() -> Bool { defer { DispatchQueue.main.async { self.markeNachfuehren(); self.needsDisplay = true } }; return super.becomeFirstResponder() }
+    override func resignFirstResponder() -> Bool { defer { DispatchQueue.main.async { self.markeNachfuehren(); self.needsDisplay = true } }; return super.resignFirstResponder() }
 
     override func draw(_ dirty: NSRect) {
         rahmenNachfuehren()
-        let s = string as NSString
+        let s = string as NSString, nah = sichtnah
         Farbe.nt(0.06).setFill()
-        for c in gestaltung.codebloecke where NSMaxRange(c) <= s.length {
+        for c in gestaltung.codebloecke where NSMaxRange(c) <= s.length && nah.trifft(c) {
             if let r = rect(c) { NSBezierPath(roundedRect: NSRect(x: textContainerOrigin.x, y: r.minY - 4, width: bounds.width - 2 * textContainerOrigin.x, height: r.height + 8), xRadius: 6, yRadius: 6).fill() }
         }
         zeichneBloeckeUnten()
@@ -86,29 +99,39 @@ final class Textansicht: NSTextView {
         zeichneBilder()
         zeichneBloeckeOben()
         Farbe.nt(0.3).setFill()
-        for z in gestaltung.zitate {
+        for z in gestaltung.zitate where nah.trifft(z) {
             if let r = rect(z) { NSBezierPath(roundedRect: NSRect(x: textContainerOrigin.x + 2, y: r.minY, width: 3, height: r.height), xRadius: 1.5, yRadius: 1.5).fill() }
         }
         let punkt: [NSAttributedString.Key: Any] = [.font: Hervorhebung.basis, .foregroundColor: Farbe.nt(0.85)]
-        for p in gestaltung.punkte where NSMaxRange(p) <= s.length {
-            guard let r = rect(p) else { continue }
-            let g = ("•" as NSString).size(withAttributes: punkt)
-            ("•" as NSString).draw(at: NSPoint(x: r.minX - 14, y: r.midY - g.height / 2), withAttributes: punkt)
+        let g = ("•" as NSString).size(withAttributes: punkt)
+        for p in gestaltung.punkte where NSMaxRange(p) <= s.length && nah.trifft(p) {
+            guard let r = rect(p), r.insetBy(dx: -40, dy: -20).intersects(dirty) else { continue }
+            let mitte = NSPoint(x: r.minX - 14 + g.width / 2, y: r.midY)
+            skaliert(popZeit(p.location).map { Bewegung.wert(Bewegung.druckF, $0) } ?? 1, um: mitte) { ("•" as NSString).draw(at: NSPoint(x: r.minX - 14, y: r.midY - g.height / 2), withAttributes: punkt) }
         }
-        for k in gestaltung.kaestchen where NSMaxRange(k) <= s.length {
+        for k in gestaltung.kaestchen where NSMaxRange(k) <= s.length && nah.trifft(k) {
             guard let b = kasten(k) else { continue }
             let erledigt = s.substring(with: k).lowercased().contains("x")
-            let p = NSBezierPath(roundedRect: b.insetBy(dx: 0.75, dy: 0.75), xRadius: 4, yRadius: 4)
-            if erledigt {
+            let zeit = popZeit(k.location), mitte = NSPoint(x: b.midX, y: b.midY)
+            if let z = zeit, z < 0.45 {   // Ring läuft aus dem Kästchen
+                let w = CGFloat(1 - pow(1 - z / 0.45, 3)) * 9
+                let ring = NSBezierPath(roundedRect: b.insetBy(dx: -w, dy: -w), xRadius: 4 + w, yRadius: 4 + w)
+                Farbe.nt(0.5 * (1 - z / 0.45)).setStroke(); ring.lineWidth = 1.5; ring.stroke()
+            }
+            skaliert(zeit.map { 0.55 + 0.45 * Bewegung.wert(Bewegung.druckF, $0) } ?? 1, um: mitte) {
+                let p = NSBezierPath(roundedRect: b.insetBy(dx: 0.75, dy: 0.75), xRadius: 4, yRadius: 4)
+                guard erledigt else { Farbe.nt(0.5).setStroke(); p.lineWidth = 1.5; p.stroke(); return }
                 Farbe.nt().setFill(); p.fill()
-                let h = NSBezierPath()
-                h.move(to: NSPoint(x: b.minX + 4, y: b.midY)); h.line(to: NSPoint(x: b.minX + 7, y: b.maxY - 4.5)); h.line(to: NSPoint(x: b.maxX - 4, y: b.minY + 4.5))
+                // Der Haken zeichnet sich: erst der kurze, dann der lange Strich
+                let f = zeit.map { min(1, max(0, ($0 - 0.06) / 0.22)) } ?? 1, eins = min(1, f / 0.35), zwei = max(0, (f - 0.35) / 0.65)
+                let h = NSBezierPath(), q = [NSPoint(x: b.minX + 4, y: b.midY), NSPoint(x: b.minX + 7, y: b.maxY - 4.5), NSPoint(x: b.maxX - 4, y: b.minY + 4.5)]
+                h.move(to: q[0]); h.line(to: NSPoint(x: q[0].x + (q[1].x - q[0].x) * eins, y: q[0].y + (q[1].y - q[0].y) * eins))
+                if zwei > 0 { h.line(to: NSPoint(x: q[1].x + (q[2].x - q[1].x) * zwei, y: q[1].y + (q[2].y - q[1].y) * zwei)) }
                 h.lineWidth = 1.8; h.lineCapStyle = .round; h.lineJoinStyle = .round
-                Farbe.ng().setStroke(); h.stroke()
-            } else {
-                Farbe.nt(0.5).setStroke(); p.lineWidth = 1.5; p.stroke()
+                if f > 0 { Farbe.ng().setStroke(); h.stroke() }
             }
         }
+        zeichnePlatzhalter()
     }
 
     override func mouseDown(with e: NSEvent) {
@@ -125,10 +148,55 @@ final class Textansicht: NSTextView {
         super.mouseDown(with: e)
     }
 
+    @objc func fensterWechsel() { markeNachfuehren() }
+
     func umschalten(_ k: NSRange) {
         let z = NSRange(location: k.location + 1, length: 1)
         let neu = (string as NSString).substring(with: z) == " " ? "x" : " "
-        if shouldChangeText(in: z, replacementString: neu) { replaceCharacters(in: z, with: neu); didChangeText() }
+        if shouldChangeText(in: z, replacementString: neu) { replaceCharacters(in: z, with: neu); didChangeText(); poppe(k.location) }
+    }
+}
+
+/// Schreiben <-> Seiten: Der Text bricht genau einmal um und federt dann als Ganzes an seinen Platz (nicht je Bild neu umbrechen).
+final class Rolle: NSScrollView {
+    private var vorher: (ort: NSPoint, breite: CGFloat)?
+    private var ort: NSPoint? { (documentView as? NSTextView).map { NSPoint(x: convert(.zero, to: nil).x + $0.textContainerInset.width, y: convert(NSPoint(x: 0, y: bounds.minY), to: nil).y) } }
+    func umbruchMerken() { vorher = Bewegung.still ? nil : ort.map { ($0, bounds.width) } }
+    override func layout() {
+        super.layout()
+        if kommt, bounds.width > 0 { kommt = false; feder("transform.translation.x", von: -bounds.width) }
+        guard let v = vorher, bounds.width != v.breite, let o = ort, let l = layer else { return }
+        vorher = nil
+        for (k, d) in [("transform.translation.x", v.ort.x - o.x), ("transform.translation.y", (v.ort.y - o.y) * (l.superlayer?.contentsAreFlipped() == true ? -1 : 1))] where abs(d) > 1 {
+            feder(k, von: d)
+        }
+    }
+
+    // Graph <-> Text: der Ort springt, die Ebene federt nach. Ein echt verschobener Editor zeichnet seinen Text in jedem Bild neu.
+    private var abo: AnyCancellable?, kommt = false
+    private var weg: CGFloat { window.map { ($0.contentView?.bounds.width ?? 0) - convert(NSPoint.zero, to: nil).x } ?? 0 }
+    func folge(_ m: Heft) {
+        abo = m.$modus.removeDuplicates().dropFirst().sink { [weak self] neu in
+            guard let self, !Bewegung.still, self.window != nil else { return }
+            if neu == .graph { self.raus = self.weg; self.standbild(true); self.feder("transform.translation.x", von: self.raus) }
+            else if self.raus > 0 {   // zurück, bevor er ganz draußen war
+                let x = (self.layer?.presentation()?.value(forKeyPath: "transform.translation.x") as? CGFloat ?? 0) - self.raus
+                self.raus = 0; self.standbild(false); self.feder("transform.translation.x", von: x)
+            }
+        }
+    }
+    private var raus: CGFloat = 0, bild: Abbild?
+    /// TextKit räumt den Text ab, sobald er außerhalb liegt: hinaus gleitet deshalb ein Bild davon.
+    private func standbild(_ an: Bool) {
+        bild?.removeFromSuperview(); bild = nil; contentView.alphaValue = 1
+        guard an, let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return }
+        cacheDisplay(in: bounds, to: rep)
+        let b = Abbild(frame: bounds); b.wantsLayer = true; b.layer?.contents = rep.cgImage
+        addSubview(b); bild = b; contentView.alphaValue = 0
+    }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); kommt = window?.isVisible == true && !Bewegung.still }
+    private func feder(_ k: String, von d: CGFloat) {
+        let a = Bewegung.ca(Bewegung.gleitF, k); a.fromValue = d; a.toValue = 0; a.isAdditive = true; layer?.add(a, forKey: k)
     }
 }
 
@@ -152,7 +220,7 @@ struct Editor: NSViewRepresentable {
         tv.isAutomaticTextReplacementEnabled = false; tv.isAutomaticSpellingCorrectionEnabled = false
         tv.isAutomaticLinkDetectionEnabled = false; tv.isAutomaticDataDetectionEnabled = false
         tv.drawsBackground = false
-        tv.insertionPointColor = Farbe.nt()
+        tv.insertionPointColor = .clear   // eigene Marke, siehe Lebendig.swift
         tv.isVerticallyResizable = true; tv.autoresizingMask = NSView.AutoresizingMask.width
         tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         tv.typingAttributes = Hervorhebung.grund
@@ -164,9 +232,15 @@ struct Editor: NSViewRepresentable {
         kopf.autoresizingMask = []
         kopf.safeAreaRegions = []; kopf.sizingOptions = []   // sonst setzt jeder Rollschritt über den Randabstand das ganze Fenster neu
         tv.addSubview(kopf); tv.kopfansicht = kopf
+        tv.addSubview(tv.leben.marke); tv.leben.marke.isHidden = true
+        for n in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            NotificationCenter.default.addObserver(tv, selector: #selector(Textansicht.fensterWechsel), name: n, object: nil)
+        }
         context.coordinator.ansicht = tv
         context.coordinator.beobachteAenderungen(tv)
-        let s = NSScrollView()
+        _ = Markierung.eins   // ab jetzt mithören, sonst kennt die Seitenansicht einen früher gesetzten Cursor nicht
+        let s = Rolle()
+        s.folge(m)
         s.documentView = tv
         s.drawsBackground = false; s.hasVerticalScroller = true; s.autohidesScrollers = true; s.scrollerStyle = .overlay
         s.automaticallyAdjustsContentInsets = false; s.contentInsets.top = 58; s.wantsLayer = true
@@ -175,17 +249,14 @@ struct Editor: NSViewRepresentable {
 
     func updateNSView(_ s: NSScrollView, context: Context) {
         let c = context.coordinator
+        if c.modus != m.modus { c.modus = m.modus; (s as? Rolle)?.umbruchMerken() }
         guard let tv = c.ansicht, c.ladeId != m.ladeId else { return }
         let wechsel = c.ladeId >= 0
         c.ladeId = m.ladeId
-        if wechsel, let l = s.layer {
-            // Neue Seite kommt von unten herein und federt an ihren Platz.
-            let o = CABasicAnimation(keyPath: "opacity"); o.fromValue = 0; o.toValue = 1; o.duration = Bewegung.still ? 0.15 : 0.22
-            l.add(o, forKey: "rein")
-            if !Bewegung.still { let y = Bewegung.ca(Bewegung.aufF, "transform.translation.y"); y.fromValue = -28; y.toValue = 0; l.add(y, forKey: "hoch") }
-        }
+        tv.leben.lage = nil; tv.leben.nachruecker?.removeFromSuperview(); tv.leben.nachruecker = nil
+        if wechsel, !m.ladeBehalten { Seitenwechsel.los(s, richtung: m.richtung) }
         Bilder.cache.removeAll(); tv.gewaehlt = nil
-        tv.umleiten = false; defer { tv.umleiten = true }
+        tv.umleiten = false; c.setztText = true; defer { tv.umleiten = true; c.setztText = false; tv.markeNachfuehren() }
         let alt = tv.selectedRange().location, oben = s.contentView.bounds.origin
         tv.string = m.text
         tv.undoManager?.removeAllActions()
@@ -193,14 +264,14 @@ struct Editor: NSViewRepresentable {
         tv.ladeRueckverweise(m.seite)
         if m.ladeBehalten {
             // Änderung von außen oder neuer Kopf: Cursor und Scrollstand halten
-            c.gestalten()
             tv.setSelectedRange(NSRange(location: min(len, alt >= m.versatzAb ? max(0, alt + m.versatz) : alt), length: 0))
+            c.gestalten()
             s.contentView.scroll(to: oben); s.reflectScrolledClipView(s.contentView)
             m.ladeBehalten = false
         } else {
-            c.gestalten()
             tv.setSelectedRange(NSRange(location: Kopf.bereich(m.text as NSString).map(NSMaxRange) ?? 0, length: 0))
-            tv.scroll(.zero)
+            c.gestalten()
+            tv.scroll(NSPoint(x: 0, y: -s.contentInsets.top))   // .zero läge um die Höhe der Kopfleiste zu tief
         }
     }
 
@@ -208,6 +279,8 @@ struct Editor: NSViewRepresentable {
         let m: Heft
         weak var ansicht: Textansicht?
         var ladeId = -1
+        var setztText = false   // neue Seite wird eingesetzt: updateNSView gestaltet danach genau einmal
+        lazy var modus = m.modus
         init(_ m: Heft) { self.m = m }
 
         private var schluessel = ""
@@ -241,6 +314,7 @@ struct Editor: NSViewRepresentable {
             schluessel = Self.schluessel(tv)
             tv.needsDisplay = true
             tv.ordneTabellen()
+            tv.neuePunkte()
         }
 
         /// Nach einer Textänderung: nur der betroffene Block, wenn das sicher geht, sonst alles.
@@ -263,13 +337,17 @@ struct Editor: NSViewRepresentable {
         func textViewDidChangeSelection(_ n: Notification) {
             NotificationCenter.default.post(name: Notification.Name("HeftCursor"), object: n.object, userInfo: ["pos": (n.object as? NSTextView)?.selectedRange().location ?? 0])
             ansicht?.tabelleUmleiten()
-            guard let tv = ansicht, Self.schluessel(tv) != schluessel else { return }
+            guard let tv = ansicht, !setztText else { return }
+            defer { tv.markeNachfuehren() }
+            guard Self.schluessel(tv) != schluessel else { return }
             if offen != nil { aktualisieren() } else { gestalten() }
         }
 
         func textDidChange(_ n: Notification) {
             guard let tv = ansicht, ladeId == m.ladeId else { return }   // Modell ist schon bei der nächsten Seite: sonst landet der alte Text in ihrer Datei
             Zeit.messe("gestalten") { if offen != nil || mehrere { aktualisieren() } }
+            Zeit.messe("nachruecken") { tv.rueckeNach() }
+            tv.markeNachfuehren()
             Zeit.messe("modell") { m.textGeaendert(tv.string) }
             Zeit.messe("slash") { Slash.pruefe(tv) }
         }

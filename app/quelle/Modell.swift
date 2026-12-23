@@ -47,6 +47,7 @@ final class Heft: ObservableObject {
     private var stand: (datum: Date?, daten: Data)?
     private var konfliktZiel: URL?
     private(set) var ladeId = 0
+    private(set) var richtung = 1            // 1 = neue Seite steht in der Leiste unter der alten
     private(set) var text = ""
     private var sichernTimer: Timer?
     private var vorschauTimer: Timer?
@@ -70,9 +71,9 @@ final class Heft: ObservableObject {
         // Undo/Redo ändern nur den Textspeicher; didChangeNotification kommt dabei nicht verlässlich. Danach Modell nachziehen.
         NotificationCenter.default.addObserver(forName: NSTextStorage.didProcessEditingNotification, object: nil, queue: .main) { [weak self] n in
             MainActor.assumeIsolated {
-                guard let self, let ts = n.object as? NSTextStorage else { return }
+                guard let self, let ts = n.object as? NSTextStorage, ts.editedMask.contains(.editedCharacters) else { return }
                 DispatchQueue.main.async {
-                    guard let tv = NSApp.windows.lazy.compactMap({ self.textansicht($0.contentView) }).first, tv.textStorage === ts, tv.string != self.text else { return }
+                    guard let tv = NSApp.windows.lazy.compactMap({ self.textansicht($0.contentView) }).first, tv.textStorage === ts, !(tv.string as NSString).isEqual(to: self.text) else { return }
                     NotificationCenter.default.post(name: NSText.didChangeNotification, object: tv)
                 }
             }
@@ -279,6 +280,8 @@ final class Heft: ObservableObject {
         code = nil
         guard let daten = try? Data(contentsOf: url), let t = String(data: daten, encoding: .utf8) else { meldung = T("„\(url.lastPathComponent)“ lässt sich nicht lesen.", "“\(url.lastPathComponent)” cannot be read."); return }
         meldung = nil
+        let reihe = flach(baum).map { $0.url.resolvingSymlinksInPath() }
+        if let a = seite.flatMap({ reihe.firstIndex(of: $0.resolvingSymlinksInPath()) }), let b = reihe.firstIndex(of: url.resolvingSymlinksInPath()) { richtung = b < a ? -1 : 1 } else { richtung = 1 }
         seite = url; auswahl = url; text = t; ladeBehalten = false; ladeId += 1; ungesichert = false
         verwaist = false; konfliktZiel = nil; stand = (datum(url), daten)
         eigenschaftenLesen()
@@ -320,8 +323,9 @@ final class Heft: ObservableObject {
     }
 
     /// ⌥⌘↑/↓: vorige/nächste Seite in der sichtbaren Reihenfolge der Seitenleiste (zugeklappte Ordner übersprungen).
+    private func flach(_ ks: [Knoten]) -> [Knoten] { ks.flatMap { $0.ordner ? (aufgeklappt.contains($0.id) ? flach($0.kinder) : []) : [$0] } }
+
     func blaettere(_ d: Int) {
-        func flach(_ ks: [Knoten]) -> [Knoten] { ks.flatMap { $0.ordner ? (aufgeklappt.contains($0.id) ? flach($0.kinder) : []) : [$0] } }
         let l = flach(baum)
         guard !l.isEmpty else { return }
         let jetzt = (code ?? seite)?.resolvingSymlinksInPath()   // bei offenem Skript bleibt `seite` auf der letzten Seite stehen

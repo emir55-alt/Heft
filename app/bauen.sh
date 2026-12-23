@@ -19,7 +19,7 @@ cp kern/standard.toml "$A/Resources/standard.toml"
 mkdir -p "$A/Resources/bin" && cp bin/heft "$A/Resources/bin/heft" && chmod +x "$A/Resources/bin/heft"   # Terminal-Befehl, siehe quelle/Verknuepfung.swift
 cp ressourcen/mermaid.min.js "$A/Resources/mermaid.min.js"   # Mermaid (MIT), offline gerendert, siehe THIRD_PARTY_LICENSES.md
 cp THIRD_PARTY_LICENSES.md "$A/Resources/THIRD_PARTY_LICENSES.md"
-cp symbol/Heft.icns "$A/Resources/Heft.icns"   # Papierkranich, neu erzeugen mit python3 symbol/bauen.py fertig
+cp symbol/Heft.icns "$A/Resources/Heft.icns"   # Rabe mit Federschnabel
 cat > "$A/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>

@@ -10,14 +10,15 @@ A macOS editor on top of a folder of Markdown files, with clean PDF output via T
 ## Features
 
 - **Markdown folder as vault**: every page is a `.md` file, every folder a subject or project. Everything stays readable in Finder: no custom format, no cloud.
-- **Write like Notion**: Markdown markers disappear while you type. The `/` menu inserts headings, lists, tasks, quotes, tables, images, code blocks, callouts, toggles, dividers and page breaks.
+- **Write like Notion**: Markdown markers disappear while you type. The `/` menu inserts headings, lists, tasks, quotes, tables, images, code blocks, math, callouts, toggles, dividers and page breaks.
 - **Live page view**: next to the text you see the finished A4 page, typeset with [Typst](https://typst.app), with hyphenation, justified text, header and footer.
 - **Format templates**: a `formatvorlage.toml` per folder sets margins, font, line spacing and header. A Word template (`.docx`) can be imported directly.
 - **Save as PDF** in one click, ready to hand in.
 - **Links** with `[[Page]]` and `[[Folder/Page|Text]]`, with suggestions while typing. Renaming a page updates every link to it.
 - **Graph** of all pages and links as a galaxy, with hover, drag and zoom.
+- **Smooth motion**: springs instead of fixed animations, at up to 120 Hz. Click or drag the switch between Write, Pages and Graph.
 - **Search** (⌘K) across titles and content of all pages.
-- **Tables** like in Notion: add rows and columns with a click.
+- **Tables** like in Notion: add rows and columns with a click. Every row and column has a handle: drag it to move, click it to insert, duplicate, align or delete.
 - **English and German**: switch the interface with the EN/DE button next to the theme toggle. On first launch Heft follows the system language.
 - **Light and dark mode**.
 - **Command line** `heft-kern` with JSON output (`liste`, `suche`, `verweise`, `graph`, `gliederung`), so scripts and AI assistants can find their way around the vault.
@@ -33,6 +34,8 @@ A macOS editor on top of a folder of Markdown files, with clean PDF output via T
 | `/` menu | Search |
 |---|---|
 | ![Slash menu](bilder/slash.png) | ![Search](bilder/suche.png) |
+
+![Table with handles for rows and columns](bilder/tabelle.png)
 
 ![Graph of pages as a galaxy](bilder/graph.png)
 
@@ -81,7 +84,14 @@ The app has test modes that run without a visible window in a throwaway folder a
 V=$(mktemp -d); HEFT_TEST=slash HEFT_ROOT=$V HEFT_OUT=$V app/Heft.app/Contents/MacOS/heft
 ```
 
-Other modes include `sichern`, `suche`, `tabelle`, `verweise`, `graph`, `vorlage`, `tasten`, `palette`, `verlauf`, `diagramm`, `links`, `vorlagen` and `website` (or run `zsh app/test-lauf.sh <mode>`). Test the Rust core with `cd app/kern && cargo test`.
+Other modes include `sichern`, `suche`, `tabelle`, `verweise`, `graph`, `vorlage`, `tasten`, `palette`, `verlauf`, `diagramm`, `links`, `vorlagen` and `website` (or run `zsh app/test-lauf.sh <mode>`). To run several modes at once, each in its own throwaway folder (needs the `timeout` command):
+
+```sh
+cd app
+zsh tests.sh $PWD/Heft.app $(mktemp -d) slash suche tabelle graph
+```
+
+Test the Rust core with `cd app/kern && cargo test`.
 
 ## Status
 

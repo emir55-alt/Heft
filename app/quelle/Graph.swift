@@ -9,6 +9,7 @@ final class GraphModell: ObservableObject {
     @Published private(set) var laedt = false   // Skelett bis die Daten da sind (mind. 250 ms)
     private(set) var knoten: [Knoten] = []
     private(set) var kanten: [(Int, Int)] = []
+    private(set) var nachGrad: [Int] = []       // meistverbundene zuerst: bekommen als Erste ihren Namen
     private var nachbarn: [[Int]] = []
     var zoom = 1.0, px = 0.0, py = 0.0          // Bildschirm = Mitte + (Welt * zoom) + (px, py)
     var groesse = CGSize(width: 900, height: 600)
@@ -82,6 +83,7 @@ final class GraphModell: ObservableObject {
             guard let a = (k["von"] as? String).flatMap({ idx[$0] }), let b = (k["nach"] as? String).flatMap({ idx[$0] }) else { return nil }
             return (a, b)
         }
+        nachGrad = knoten.indices.sorted { (knoten[$1].grad, $0) < (knoten[$0].grad, $1) }
         nachbarn = Array(repeating: [], count: knoten.count)
         for (a, b) in kanten { nachbarn[a].append(b); nachbarn[b].append(a) }
         hover = nil; gezogen = nil; kameraFrei = false; zoom = 1; px = 0; py = 0
@@ -113,7 +115,8 @@ final class GraphModell: ObservableObject {
             for (a, b) in kanten {
                 let dx = k[b].x - k[a].x, dy = k[b].y - k[a].y
                 let d = max((dx * dx + dy * dy).squareRoot(), 0.01)
-                let f = (d - 55) / d * 0.35 * alpha
+                // Viele Verweise teilen sich die Federkraft: ungeteilt schaukelt sich das Layout auf und alle Seiten fliegen aus dem Bild
+                let f = (d - 55) / d * 0.35 * min(1, 4 / Double(max(nachbarn[a].count, nachbarn[b].count))) * alpha
                 k[a].vx += dx * f; k[a].vy += dy * f; k[b].vx -= dx * f; k[b].vy -= dy * f
             }
             for i in 0..<n {
@@ -175,7 +178,9 @@ final class GraphModell: ObservableObject {
     private func takt(_ dt: Double) -> Bool {
         var bewegt = false
         if alpha > 0.004 || alphaZiel > 0 {
-            for _ in 0..<min(max(Int((dt * 240).rounded()), 1), 8) { schritt() }   // nach Zeit, nicht nach Bildern: 60 und 120 Hz gleich schnell
+            // nach Zeit, nicht nach Bildern: 60 und 120 Hz gleich schnell; bei sehr vielen Seiten lieber langsamer als ruckelnd
+            let t0 = CACurrentMediaTime()
+            for _ in 0..<min(max(Int((dt * 240).rounded()), 1), 8) { schritt(); if CACurrentMediaTime() - t0 > 0.002 { break } }
             bewegt = true
         }
         if CACurrentMediaTime() - fallStart < 0.9 { bewegt = true }
@@ -385,12 +390,15 @@ struct GraphAnsicht: View {
 
         // Namen: beim Hover die Nachbarschaft, sonst blenden sie mit dem Zoom ein (große Sterne früher)
         c.blendMode = .normal
-        for (i, k) in g.knoten.enumerated() {
-            let nah = g.hover != nil && k.ziel == 1
+        var frei = 80   // Namen sind das Teuerste am Bild, und mehr liest ohnehin niemand
+        for i in g.nachGrad {
+            let k = g.knoten[i], nah = g.hover != nil && k.ziel == 1
             let z = min(max((zoom / g.passZoom * (1 + Double(k.grad).squareRoot() * 0.25) - 1.6) / 0.6, 0), 1)
             let a = (nah ? 1 : (g.hover == nil ? z : 0)) * k.licht * sichtbar
             guard a > 0.02 else { continue }
             let p = punkt(i), r = g.radius(k) * sz
+            guard p.x > -150, p.y > -40, p.x < size.width + 150, p.y < size.height + 20 else { continue }
+            frei -= 1; if frei < 0 { break }
             c.draw(Text(k.titel).font(.system(size: 11.5, weight: g.hover == i ? .semibold : .regular)).foregroundColor(f(0.85 * a)), at: CGPoint(x: p.x, y: p.y + r + 4), anchor: .top)
         }
     }
