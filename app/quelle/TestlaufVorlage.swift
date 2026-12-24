@@ -52,6 +52,23 @@ enum TestlaufVorlage {
         pruefe("neue formatvorlage.toml im Fach (nicht im Unterordner)", z?.deletingLastPathComponent().lastPathComponent == "Mathe" && fm.fileExists(atPath: Tresor.wurzel.appendingPathComponent("Mathe/formatvorlage.toml").path))
         pruefe("neue Datei lesbar zurück", Formatvorlage.werte(fuer: m2).oben == 3 && Formatvorlage.werte(fuer: m2).kopf == "Mathe \"3A\"")
         pruefe("Kern akzeptiert die neue Datei", kern(m2, "v1").seiten >= 1)
+        // Fremde Schreibweisen: Windows-Zeilenenden, `seite.rand_oben`, `seite = { … }`, leere Datei
+        let mt = Tresor.wurzel.appendingPathComponent("Mathe/formatvorlage.toml")
+        func setz(_ s: String) { try? Data(s.utf8).write(to: mt) }
+        setz("[text]\r\nblocksatz = true\r\nsilbentrennung = true\r\nzeilenabstand = 2\r\n")
+        let cr = Formatvorlage.werte(fuer: m2)
+        pruefe("Windows-Zeilenenden: Werte stimmen", cr.blocksatz && cr.silbentrennung && cr.zeilenabstand == 2)
+        pruefe("Unvollständige Vorlage: Kern setzt trotzdem", kern(m2, "v1").abstand == 2)
+        setz("seite.rand_oben = \"2cm\"\ntext.groesse = \"12pt\"\n")
+        var p = Formatvorlage.werte(fuer: m2); p.oben = 5; p.links = 3; p.zeilenabstand = 1; _ = try? Formatvorlage.speichere(p, fuer: m2)
+        let pn = Formatvorlage.werte(fuer: m2)
+        pruefe("Punktschreibweise: geändert, Kern akzeptiert", pn.oben == 5 && pn.links == 3 && kern(m2, "v1").abstand == 1)
+        let inl = "seite = { rand_oben = \"2cm\" }\n"; setz(inl); p.oben = 6
+        let abgelehnt = (try? Formatvorlage.speichere(p, fuer: m2)) == nil
+        pruefe("{ … }: abgelehnt, Datei unverändert", abgelehnt && (try? String(contentsOf: mt, encoding: .utf8)) == inl)
+        setz(""); var g = Formatvorlage.werte(fuer: m2); g.links = -3; g.groesse = 0; _ = try? Formatvorlage.speichere(g, fuer: m2)
+        let gn = Formatvorlage.werte(fuer: m2)
+        pruefe("Unsinnige Zahlen begrenzt, leere Datei repariert", gn.links == 0 && gn.groesse == 4 && kern(m2, "v1").seiten >= 1)
         // Bild mit offenem Panel
         a.heft.modus = .schreiben
         await t.warte(0.5)

@@ -6,9 +6,9 @@ struct Wurzel: View {
     @ObservedObject var ui = UI.s
     var body: some View {
         HStack(spacing: 0) {
-            Seitenleiste(m: m).frame(width: 248).padding(8).zIndex(1)
-            // Leiste schwebt über dem Text: der Text läuft beim Scrollen unter dem Glas durch.
+            Seitenleiste(m: m).frame(width: 312).zIndex(1)
             ZStack(alignment: .top) {
+                ZStack(alignment: .top) {   // nur was gleitet wird beschnitten: sonst kappt die Kante den Glasschatten der Leiste oben
                 // Reihenfolge wie im Umschalter: Schreiben, Seiten, Graph. Der Editor bleibt zwischen Schreiben und Seiten derselbe.
                 if m.modus == .graph {
                     GraphAnsicht(m: m, g: m.graph).transition(Bewegung.schub(.trailing))
@@ -21,118 +21,45 @@ struct Wurzel: View {
                     .background(Color(nsColor: Farbe.grund))   // gleitet mit: ohne etwas Bewegtes nimmt SwiftUI den Editor sofort weg
                     .transition(Bewegung.schub(.leading))
                 }
+                }.clipped()   // hereingeschobene Ansichten nie über die Seitenleiste
+                // Blatt offen: der Text tritt zurück. Nur eine Blende darüber, der Editor selbst bewegt sich nie.
+                Color(nsColor: Farbe.grund).opacity(m.blattTitel == nil ? 0 : 0.72).allowsHitTesting(false).animation(.easeInOut(duration: 0.35), value: m.blattTitel == nil)
                 Werkzeugleiste(m: m)
                 if m.verlauf { VerlaufPanel(m: m, v: m.verlaufModell).padding(.top, 56).padding(.trailing, 12).padding(.bottom, 12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing) }
             }
-            .padding(.leading, 8).clipped().padding(.leading, -8)   // bis zur Glaskante: ein weißes Blatt leuchtet sonst durch die Seitenleiste
         }
         .background(Color(nsColor: Farbe.grund)).ignoresSafeArea()
         .preferredColorScheme(ui.hell ? .light : .dark)
     }
 }
 
-struct Seitenleiste: View {
-    @ObservedObject var m: Heft
-    @ObservedObject var ui = UI.s
-    @Namespace private var auswahl
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 10) {
-                Text("H").font(.system(size: 14, weight: .bold)).foregroundColor(Farbe.g()).frame(width: 26, height: 26).background(Farbe.t(), in: RoundedRectangle(cornerRadius: 7))
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Heft").font(.system(size: 14, weight: .semibold)).foregroundColor(Farbe.t(0.92))
-                    Button { m.ordnerWaehlen() } label: {
-                        Text((Tresor.wurzel.path as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle).font(.system(size: 11)).foregroundColor(Farbe.t(0.4))
-                    }.buttonStyle(.plain).help(T("Anderen Ordner wählen", "Choose another folder"))
-                }
-            }.padding(.horizontal, 8).padding(.top, 44).padding(.bottom, 14)
-            ScrollView {
-                VStack(spacing: 2) { zeilen(m.baum, 0) }
-            }
-            Spacer(minLength: 0)
-            Button { withAnimation(Bewegung.auf) { m.neueSeite() } } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "plus").font(.system(size: 12))
-                    Text(T("Neue Seite", "New Page"))
-                    Spacer()
-                    Text("⌘N").font(.system(size: 11)).foregroundColor(Farbe.t(0.3))
-                }.padding(.horizontal, 10).frame(height: 30).contentShape(Rectangle())
-            }.buttonStyle(Druck(stufe: 0.97)).foregroundColor(Farbe.t(0.86))
-        }
-        .padding(.horizontal, 8).padding(.bottom, 8)
-        .font(.system(size: 13))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .tiefe(RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
-    private func zeilen(_ ks: [Knoten], _ tiefe: Int) -> AnyView {
-        AnyView(ForEach(Array(ks.enumerated()), id: \.element.id) { i, k in
-            Zeile(m: m, k: k, tiefe: tiefe, ns: auswahl).transition(tiefe == 0 ? (Bewegung.still ? .opacity : .asymmetric(insertion: .scale(scale: 0.8, anchor: .leading).combined(with: .opacity), removal: .opacity)) : Bewegung.zeile(i))
-            if k.ordner && m.aufgeklappt.contains(k.id) { zeilen(k.kinder, tiefe + 1) }
-        })
-    }
-}
-
-struct Zeile: View {
-    @ObservedObject var m: Heft
-    @ObservedObject var ui = UI.s
-    let k: Knoten
-    let tiefe: Int
-    let ns: Namespace.ID
-    var gewaehlt: Bool { m.auswahl == k.url }
-    var body: some View {
-        Button {
-            let offen = m.aufgeklappt.contains(k.id)
-            withAnimation(k.ordner ? (offen ? Bewegung.zu : Bewegung.auf) : Bewegung.gleit) { m.waehle(k) }
-        } label: {
-            HStack(spacing: 8) {
-                if k.ordner {
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundColor(Farbe.t(0.4)).frame(width: 10)
-                        .rotationEffect(.degrees(m.aufgeklappt.contains(k.id) ? 90 : 0))
-                }
-                Image(systemName: k.ordner ? "folder" : k.code ? "chevron.left.forwardslash.chevron.right" : "doc.text").font(.system(size: 13)).opacity(gewaehlt ? 1 : 0.75).frame(width: 18)
-                Text(k.name).lineLimit(1)
-                if !k.ordner && gewaehlt { Punkt(ungesichert: m.ungesichert) }
-                Spacer(minLength: 0)
-                if k.ordner { Walze(text: "\(k.seiten)").font(.system(size: 11)).foregroundColor(Farbe.t(0.3)) }
-            }
-            .padding(.leading, 10 + CGFloat(tiefe) * 18 + (k.ordner ? 0 : 10)).padding(.trailing, 10)
-            .frame(height: 28)
-            .background { if gewaehlt { RoundedRectangle(cornerRadius: 7).fill(Farbe.t(0.12)).matchedGeometryEffect(id: "auswahl", in: ns) } }
-            .contentShape(Rectangle())
-        }.buttonStyle(Druck(stufe: 0.97)).foregroundColor(Farbe.t(0.86))
-        .contextMenu {
-            Button(T("Im Finder zeigen", "Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([k.url]) }
-            if k.ordner {
-                Button(T("Neue Seite hier", "New Page Here")) { m.auswahl = k.url; m.neueSeite() }
-                Button(T("Neuer Ordner hier…", "New Folder Here…")) { m.auswahl = k.url; m.neuerOrdner() }
-            }
-            Divider()
-            Button(T("In den Papierkorb legen", "Move to Trash"), role: .destructive) { withAnimation(Bewegung.zu) { m.loeschen(k) } }
-        }
-    }
-}
-
 struct Werkzeugleiste: View {
     @ObservedObject var m: Heft
     @ObservedObject var ui = UI.s
+    @State private var breite = CGFloat.infinity
 
     var body: some View {
+        let s = m.code ?? m.seite
+        let ordner = s?.deletingLastPathComponent().lastPathComponent
+        let name = s.map { m.code != nil ? $0.lastPathComponent : $0.deletingPathExtension().lastPathComponent }
+        let stufe = Self.stufe(breite, ordner: ordner, name: name)
         HStack(spacing: 10) {
-            if let s = m.code ?? m.seite {
-                HStack(spacing: 6) {
-                    Text(s.deletingLastPathComponent().lastPathComponent).foregroundColor(Farbe.t(0.45))
-                    Text("/").foregroundColor(Farbe.t(0.3))
-                    Text(m.code != nil ? s.lastPathComponent : s.deletingPathExtension().lastPathComponent).fontWeight(.semibold)
+            if let s, let ordner, let name, stufe < 4 {
+                Button { m.oeffneFach(m.fach(von: s)) } label: { HStack(spacing: 6) {
+                    if stufe == 0 {
+                        Text(ordner).foregroundColor(Farbe.t(0.45))
+                        Text("/").foregroundColor(Farbe.t(0.3))
+                    }
+                    Text(name).fontWeight(.semibold)
                 }.font(.system(size: 13)).lineLimit(1)
-                .padding(.horizontal, 14).frame(height: 32).glassEffect(.clear, in: Capsule()).tiefe(Capsule())
+                .padding(.horizontal, 14).frame(height: 32).contentShape(Capsule()) }
+                .buttonStyle(GlasKnopf(form: Capsule())).help(T("Fach öffnen", "Open subject")).accessibilityLabel("\(ordner) / \(name)").layoutPriority(1)
             }
-            if let t = m.meldung { Text(t).font(.system(size: 12)).foregroundColor(Farbe.t(0.6)).lineLimit(1) }
+            if let t = m.meldung { Text(t).font(.system(size: 12)).foregroundColor(Farbe.t(0.6)).lineLimit(2).help(t) }   // ganz im Tooltip: hier steht auch, wo geretteter Text liegt
             Spacer()
             GlassEffectContainer(spacing: 10) {
                 HStack(spacing: 10) {
-                    Umschalter(m: m)
+                    Umschalter(m: m, symbole: stufe < 2)
                     rund("magnifyingglass") { Suche.zeige(delegate) }
                         .opacity(ui.sucheOffen ? 0 : 1).animation(Bewegung.ueber, value: ui.sucheOffen)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ui.lupe = $0 }
@@ -141,9 +68,25 @@ struct Werkzeugleiste: View {
                         .onGeometryChange(for: CGPoint.self) { CGPoint(x: $0.frame(in: .global).midX, y: $0.frame(in: .global).midY) } action: { ui.themaMitte = $0 }
                 }
             }
-            pdfKnopf
+            pdfKnopf(rund: stufe >= 3)
         }
         .padding(.leading, 14).padding(.trailing, 18).frame(height: 52).padding(.top, 6)
+        .frame(minWidth: 0, maxWidth: .infinity)   // gemessen wird der Platz, nicht was die Knöpfe gern hätten
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { breite = $0 }
+    }
+
+    /// Wie eng es ist: 0 ganzer Pfad, 1 nur der Seitenname, 2 Umschalter ohne Symbole, 3 PDF-Knopf rund, 4 ohne Pfad.
+    /// Nur aus Platz und Texten gerechnet, nie aus der gezeigten Stufe: so springt beim Ziehen am Fenster nichts hin und her.
+    static func stufe(_ breite: CGFloat, ordner: String?, name: String?) -> Int {
+        func w(_ t: String, _ pt: CGFloat, _ g: NSFont.Weight = .semibold) -> CGFloat { ceil((t as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: pt, weight: g)]).width) }
+        let segmente = [T("Schreiben", "Write"), T("Seiten", "Pages"), "Graph"].reduce(CGFloat(0)) { $0 + w($1, 12.5) + 24 }
+        let ganz = name.map { 28 + w($0, 13) + w(ordner ?? "", 13, .regular) + w("/", 13, .regular) + 12 }
+        let kurz = name.map { 28 + min(w($0, 13), 100) }   // länger kürzt er selbst, nie bis zur leeren Kapsel
+        return (0..<4).first { n in
+            let umschalter = segmente + 10 + (n < 2 ? 40 : 0)   // Ränder und Lücken, mit Symbolen je 20 mehr
+            let pfad = (n == 0 ? ganz : kurz).map { $0 + 10 } ?? 0
+            return 32 + pfad + umschalter + 3 * 42 + 10 + (n < 3 ? 106 : 34) <= breite
+        } ?? 4
     }
 
     private func rund(_ symbol: String, _ tun: @escaping () -> Void) -> some View {
@@ -153,22 +96,27 @@ struct Werkzeugleiste: View {
         }.buttonStyle(GlasKnopf(form: Circle()))
     }
 
-    private var pdfKnopf: some View {
+    private func pdfKnopf(rund: Bool) -> some View {
         let ruht = m.pdf == .ruhe
         return Button { m.pdfSichern() } label: {
             ZStack {
-                Text(T("PDF sichern", "Save PDF")).font(.system(size: 12.5, weight: .semibold)).opacity(ruht ? 1 : 0).scaleEffect(ruht ? 1 : 0.6)
+                Group {
+                    if rund { Image(systemName: "arrow.down.doc").font(.system(size: 13, weight: .semibold)) }
+                    else { Text(T("PDF sichern", "Save PDF")).font(.system(size: 12.5, weight: .semibold)) }
+                }.opacity(ruht ? 1 : 0).scaleEffect(ruht ? 1 : 0.6)
                 ProgressView().controlSize(.small).tint(Farbe.g()).opacity(m.pdf == .laeuft ? 1 : 0).scaleEffect(m.pdf == .laeuft ? 1 : 0.6)
                 Haken().trim(from: 0, to: m.pdf == .fertig ? 1 : 0).stroke(Farbe.g(), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)).frame(width: 13, height: 10).animation(m.pdf == .fertig ? .easeOut(duration: 0.3).delay(0.12) : .easeIn(duration: 0.1), value: m.pdf)
             }
-            .foregroundColor(Farbe.g()).frame(width: ruht ? 106 : 34, height: 32).background(Capsule().fill(Farbe.t()))
+            .foregroundColor(Farbe.g()).frame(width: ruht && !rund ? 106 : 34, height: 32).background(Capsule().fill(Farbe.t()))
         }.buttonStyle(Druck()).disabled(m.seite == nil).opacity(m.seite == nil ? 0.4 : 1).schuettel(m.fehlerN)
+            .help(T("PDF sichern", "Save PDF")).accessibilityLabel(T("PDF sichern", "Save PDF"))
     }
 }
 
 /// Schreiben / Seiten / Graph als Schieber: die ganze Leiste nimmt Klicks an, die Kapsel lässt sich ziehen und rastet beim Loslassen ein.
 struct Umschalter: View {
     @ObservedObject var m: Heft
+    var symbole = true
     @State private var rahmen: [Modus: CGRect] = [:]
     @State private var zug: CGFloat?   // Mitte der Kapsel, solange die Maus gedrückt ist
 
@@ -201,7 +149,7 @@ struct Umschalter: View {
     private func segment(_ t: String, _ symbol: String?, _ modus: Modus) -> some View {
         Button { withAnimation(Bewegung.gleit) { m.modus = modus } } label: {
             HStack(spacing: 6) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 12)) }
+                if let symbol, symbole { Image(systemName: symbol).font(.system(size: 12)) }
                 Text(t).font(.system(size: 12.5, weight: .semibold)).hidden()
                     .overlay { Text(t).font(.system(size: 12.5, weight: ziel == modus ? .semibold : .regular)).fixedSize() }
             }
@@ -296,22 +244,21 @@ struct Punkt: View {
     }
 }
 
-/// Hell/Dunkel: Symbol morpht Sonne<->Mond und dreht 90° mit Feder, kurzer Klickring, dann wächst der Kreis (Wipe).
+/// Hell/Dunkel: Symbol morpht Sonne<->Mond und dreht 90° mit Feder (hin und zurück, der Mond steht immer aufrecht), kurzer Klickring, dann wächst der Kreis (Wipe).
 struct ThemaKnopf: View {
     @ObservedObject var ui: UI
-    @State private var dreh = 0.0
     @State private var klick = 0
     @State private var sonne = UI.s.hell
     var body: some View {
         Button {
             klick += 1
-            withAnimation(Bewegung.gleit) { sonne.toggle(); dreh += Bewegung.still ? 0 : 90 }
+            withAnimation(Bewegung.gleit) { sonne.toggle() }
             ui.setze(hell: !ui.hell, fenster: delegate.fenster, animiert: true)
         } label: {
             Image(systemName: sonne ? "sun.max" : "moon").font(.system(size: 13)).contentTransition(.symbolEffect(.replace))
-                .rotationEffect(.degrees(dreh)).foregroundColor(Farbe.t(0.86)).frame(width: 32, height: 32).contentShape(Circle())
+                .rotationEffect(.degrees(sonne && !Bewegung.still ? 90 : 0)).foregroundColor(Farbe.t(0.86)).frame(width: 32, height: 32).contentShape(Circle())
         }.buttonStyle(GlasKnopf(form: Circle())).klickring(klick, Circle())
-        .onChange(of: ui.hell) { _, h in if sonne != h { withAnimation(Bewegung.gleit) { sonne = h; dreh += Bewegung.still ? 0 : 90 } } }
+        .onChange(of: ui.hell) { _, h in if sonne != h { withAnimation(Bewegung.gleit) { sonne = h } } }
     }
 }
 

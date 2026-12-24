@@ -77,6 +77,62 @@ enum TestlaufVerlauf {
         um.endUndoGrouping(); um.undo(); um.groupsByEvent = true
         pruefe("Undo bringt den Text zurück", tv.string == vorher)
         await t.warte(2.0)
+
+        // Eigenes Repo, Notizen in einem Unterordner
+        let repo = FileManager.default.temporaryDirectory.appendingPathComponent("heft-verlauf-\(getpid())"), notizen = repo.appendingPathComponent("notizen")
+        try? FileManager.default.createDirectory(at: notizen, withIntermediateDirectories: true)
+        func git(_ a: String...) -> String { Git.lauf(a, in: repo).out }
+        func schreib(_ n: String, _ s: String) { try? s.write(to: repo.appendingPathComponent(n), atomically: true, encoding: .utf8) }
+        _ = git("init", "-q", "-b", "main")
+        schreib("notizen/Was1.md", "fremd\n"); _ = Git.sichere(notizen)
+        schreib("notizen/Was?.md", "eigen\n"); _ = Git.sichere(notizen)
+        pruefe("Verlauf von \"Was?.md\": nur die eigene Seite", Git.versionen(notizen.appendingPathComponent("Was?.md")).map(\.pfad) == ["notizen/Was?.md"])
+        schreib("code.c", "int x;\n"); _ = git("add", "code.c")
+        schreib("notizen/Was1.md", "neu\n"); _ = Git.sichere(notizen)
+        pruefe("Vorgemerktes außerhalb bleibt vorgemerkt", git("show", "--name-only", "--format=", "HEAD") == "notizen/Was1.md\n" && git("diff", "--cached", "--name-only") == "code.c\n")
+        _ = git("commit", "-q", "-m", "code")
+        try? FileManager.default.removeItem(at: notizen.appendingPathComponent("Was?.md")); _ = Git.sichere(notizen)
+        pruefe("Gelöschte Seite wird gesichert", git("status", "--porcelain").isEmpty && git("ls-files", "notizen") == "notizen/Was1.md\n")
+        var kopf = git("rev-parse", "HEAD")
+        _ = git("checkout", "-q", "--detach"); schreib("notizen/Was1.md", "alt\n")
+        pruefe("Kein Branch: nicht gesichert, mit Meldung", Git.sichere(notizen).text.hasPrefix(T("Nicht gesichert", "Not saved")) && git("rev-parse", "HEAD") == kopf)
+        _ = git("stash", "-q"); _ = git("checkout", "-q", "main"); _ = git("checkout", "-q", "-b", "b")
+        schreib("notizen/Was1.md", "von b\n"); _ = Git.sichere(notizen); _ = git("checkout", "-q", "main")
+        schreib("notizen/Was1.md", "von main\n"); _ = Git.sichere(notizen); kopf = git("rev-parse", "HEAD")
+        for (name, befehl) in [("Merge", ["merge", "b"]), ("Rebase", ["rebase", "b"]), ("Stash", ["stash", "pop"])] {
+            _ = Git.lauf(befehl, in: repo)
+            let vor = git("rev-parse", "HEAD"), m = Git.sichere(notizen).text
+            pruefe("\(name)-Konflikt: nicht gesichert, Konflikt bleibt offen", m.contains("Merge") || m.contains("merge") ? git("rev-parse", "HEAD") == vor && !git("ls-files", "-u").isEmpty : false)
+            if name != "Stash" { _ = git(name.lowercased(), "--abort") }
+            pruefe("\(name): main unverändert", git("rev-parse", "main") == kopf)
+        }
+        // Ordner mit eigenem Git im Tresor: wird genannt, macht das Sichern nicht kaputt
+        _ = git("reset", "-q", "--hard")
+        let lab = notizen.appendingPathComponent("lab1")
+        try? FileManager.default.createDirectory(at: lab, withIntermediateDirectories: true)
+        _ = Git.lauf(["init", "-q", "-b", "main"], in: lab); schreib("notizen/lab1/README.md", "a\n")
+        var s = Git.sichere(notizen)
+        pruefe("Eigenes Git ohne Commit: Fehler nennt den Ordner", !s.ok && s.text.contains("lab1"))
+        _ = Git.sichere(lab)
+        s = Git.sichere(notizen, offen: notizen.appendingPathComponent("Was1.md"))
+        pruefe("Eigenes Git: gesichert, Ordner genannt", s.ok && s.text.hasPrefix(T("Version gesichert.", "Version saved.")) && s.text.contains("lab1"))
+        schreib("notizen/lab1/README.md", "b\n")
+        s = Git.sichere(notizen)
+        pruefe("Änderung nur im eigenen Git: keine Fehlermeldung", s.ok && s.text.hasPrefix(T("Keine Änderungen", "No changes")))
+        schreib("notizen/Was1.md", "weiter\n")
+        s = Git.sichere(notizen, offen: lab.appendingPathComponent("README.md"))
+        pruefe("Offene Seite im eigenen Git: gilt nicht als gesichert, Rest schon", !s.ok && s.text.contains("lab1") && git("show", "HEAD:notizen/Was1.md") == "weiter\n")
+        // Automatisch: Fehler werden gezeigt
+        um.beginUndoGrouping()   // headless öffnet kein Ereignis die Gruppe, Tippen würfe eine Ausnahme
+        let sperrdatei = w.appendingPathComponent(".git/index.lock")
+        try? Data().write(to: sperrdatei); a.heft.meldung = nil; Git.autoTest = true
+        tv.insertText("gesperrt\n", replacementRange: tv.selectedRange()); await t.warte(3.0)
+        pruefe("Automatisch gescheitert: Meldung", a.heft.meldung?.contains("index.lock") == true)
+        try? FileManager.default.removeItem(at: w.appendingPathComponent(".git")); a.heft.meldung = nil
+        tv.insertText("ohne Repo\n", replacementRange: tv.selectedRange()); await t.warte(3.0)
+        pruefe("Automatisch ohne Repo: Meldung", a.heft.meldung?.contains("⌘⇧S") == true)
+        Git.autoTest = false
+        try? FileManager.default.removeItem(at: repo)
         print(ok ? "ALLES OK" : "FEHLGESCHLAGEN")
         exit(ok ? 0 : 1)
     }

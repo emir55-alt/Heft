@@ -34,14 +34,18 @@ enum Verknuepfung {
 
     /// Legt `<Titel>.md` an der Tresor-Wurzel an ("Titel 2.md", wenn es sie schon gibt). Pfadzeichen im Titel werden entschärft.
     static func neueSeite(titel: String, text: String) -> URL? {
-        let name = titel.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").trimmingCharacters(in: CharacterSet(charactersIn: ". ").union(.whitespacesAndNewlines))
+        let name = titel.components(separatedBy: CharacterSet(charactersIn: "/:[]|")).joined(separator: "-").trimmingCharacters(in: CharacterSet(charactersIn: ". ").union(.whitespacesAndNewlines))
         guard !name.isEmpty else { return nil }
         let fm = FileManager.default
-        var u = Tresor.wurzel.appendingPathComponent(name + ".md"), n = 2
-        while fm.fileExists(atPath: u.path) { u = Tresor.wurzel.appendingPathComponent("\(name) \(n).md"); n += 1 }
         let inhalt = "# \(titel.trimmingCharacters(in: .whitespacesAndNewlines))\n" + (text.isEmpty ? "" : "\n" + text + "\n")
-        do { try fm.createDirectory(at: Tresor.wurzel, withIntermediateDirectories: true); try Data(inhalt.utf8).write(to: u) } catch { return nil }
-        return u
+        do { try fm.createDirectory(at: Tresor.wurzel, withIntermediateDirectories: true) } catch { return nil }
+        var n = 1
+        while true {
+            let u = Tresor.wurzel.appendingPathComponent(n == 1 ? "\(name).md" : "\(name) \(n).md")
+            do { try Data(inhalt.utf8).write(to: u, options: .withoutOverwriting); return u }
+            catch let e as CocoaError where e.code == .fileWriteFileExists { n += 1 }
+            catch { return nil }
+        }
     }
 
     static var skript: URL? { Bundle.main.resourceURL?.appendingPathComponent("bin/heft") }

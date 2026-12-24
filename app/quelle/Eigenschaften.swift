@@ -4,17 +4,24 @@ import SwiftUI
 import AppKit
 
 enum Kopf {
-    /// Bereich des Kopfes inklusive Abschlusszeile und deren Zeilenumbruch.
+    /// Bereich des Kopfes inklusive Abschlusszeile und deren Zeilenumbruch. Sonst ist `---` eine Trennlinie:
+    /// keine Leerzeile nach dem ersten `---`, und nur `schluessel: wert`, Listen, Einrückungen, Kommentare.
+    /// Gleiche Regel in kern/src/md.rs (kopf).
     static func bereich(_ t: NSString) -> NSRange? {
         guard t.hasPrefix("---\n") else { return nil }
-        var von = 3
-        while von < t.length {
-            let r = t.range(of: "\n---", options: [], range: NSRange(location: von, length: t.length - von))
-            if r.location == NSNotFound { return nil }
-            let e = NSMaxRange(r)
-            if e == t.length { return NSRange(location: 0, length: e) }
-            if t.character(at: e) == 10 { return NSRange(location: 0, length: e + 1) }
-            von = e
+        var pos = 4, schluessel = false, inhalt = false
+        while pos < t.length {
+            let zeile = t.lineRange(for: NSRange(location: pos, length: 0))
+            let z = t.substring(with: zeile).trimmingCharacters(in: .newlines), k = z.drop { $0 == " " || $0 == "\t" }
+            if z == "---" { return schluessel || !inhalt ? NSRange(location: 0, length: NSMaxRange(zeile)) : nil }
+            if k.isEmpty { if pos == 4 { return nil } }
+            else if k.count != z.count || k == "-" || k.hasPrefix("- ") { if !schluessel { return nil } }
+            else if !z.hasPrefix("#") {
+                guard z.range(of: ".:([ \t]|$)", options: .regularExpression) != nil else { return nil }
+                schluessel = true
+            }
+            inhalt = inhalt || !k.isEmpty
+            pos = NSMaxRange(zeile)
         }
         return nil
     }
@@ -82,6 +89,7 @@ struct Kopfzeile: View {
     @ObservedObject var m: Heft
     @ObservedObject var ui = UI.s
     @State var name: String
+    let seite: URL?   // für diese Seite gilt, was im Feld steht
     @State private var offen = false
     @State private var vorlageOffen = false
     @State private var datum = Date()
@@ -93,16 +101,17 @@ struct Kopfzeile: View {
         w.makeFirstResponder(tv); tv.setSelectedRange(NSRange(location: min(max(tv.gestaltung.kopfEnde, 0), (tv.string as NSString).length), length: 0)); tv.scrollRangeToVisible(tv.selectedRange())
     }
 
-    init(m: Heft, name: String) { self.m = m; _name = State(initialValue: name) }
+    init(m: Heft, name: String) { self.m = m; seite = m.seite; _name = State(initialValue: name) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             TextField(T("Titel", "Title"), text: $name).textFieldStyle(.plain).font(.system(size: 38, weight: .bold)).focused($fokus)
-                .onSubmit { name = m.umbenennen(name); Self.zumText() }
+                .onSubmit { if m.seite == seite { name = m.umbenennen(name) }; Self.zumText() }
+                .onChange(of: name) { _, n in if fokus && m.seite == seite { m.titelEntwurf = n } }
                 .onKeyPress(.downArrow) { Self.zumText(); return .handled }
                 .onReceive(NotificationCenter.default.publisher(for: Textansicht.zumTitel)) { _ in fokus = true }
-                .onChange(of: fokus) { _, f in if !f { name = m.umbenennen(name) } }
-                .onExitCommand { name = m.seite?.deletingPathExtension().lastPathComponent ?? name; fokus = false }
+                .onChange(of: fokus) { _, f in if !f && m.seite == seite { name = m.umbenennen(name) } }
+                .onExitCommand { name = m.seite?.deletingPathExtension().lastPathComponent ?? name; m.titelEntwurf = nil; fokus = false }
             HStack(spacing: 8) {
                 chip("folder") { Text(m.seite?.deletingLastPathComponent().lastPathComponent ?? "") }
                 Button { if let a = m.abgabe, let d = Kopf.datum.date(from: a) { datum = d }; offen = true } label: {

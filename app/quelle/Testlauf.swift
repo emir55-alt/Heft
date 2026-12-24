@@ -83,7 +83,7 @@ final class Testlauf {
         try? "x".write(to: url.deletingLastPathComponent().appendingPathComponent("Extern.md"), atomically: true, encoding: .utf8)
         pruefe("Datei von außen erscheint in der Seitenleiste", await bis(4) { suche(m.baum, "Extern") != nil })
         // Neue Seite
-        m.neueSeite()
+        m.neueSeite(); m.blattTitel = "Unbenannt"; m.blattAnlegen()
         pruefe("Neue Seite Unbenannt.md", FileManager.default.fileExists(atPath: url.deletingLastPathComponent().appendingPathComponent("Unbenannt.md").path))
         // PDF
         m.oeffne(url)

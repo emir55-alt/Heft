@@ -11,7 +11,7 @@ final class VerlaufModell: ObservableObject {
     func laden(_ m: Heft) {
         versionen = []; wahl = nil; zeilen = []; alt = nil; hinweis = nil
         guard let s = m.seite else { hinweis = T("Keine Seite offen.", "No page open."); return }
-        guard Git.verfuegbar else { hinweis = T("Git fehlt: Command Line Tools installieren (xcode-select --install).", "Git is missing: install the Command Line Tools (xcode-select --install)."); return }
+        guard Git.verfuegbar else { hinweis = Git.fehlt; return }
         guard Git.istRepo(s.deletingLastPathComponent()) else { hinweis = T("Dieser Ordner ist kein Git-Repo. ⌘⇧S legt eines an und sichert die erste Version.", "This folder is not a Git repository. ⌘⇧S creates one and saves the first version."); return }
         versionen = Git.versionen(s)
         if versionen.isEmpty { hinweis = T("Noch keine Version dieser Seite. ⌘⇧S sichert eine.", "No version of this page yet. ⌘⇧S saves one.") } else { waehle(0, m) }
@@ -20,7 +20,7 @@ final class VerlaufModell: ObservableObject {
     func waehle(_ i: Int, _ m: Heft) {
         guard i < versionen.count, let s = m.seite else { return }
         wahl = i
-        alt = Git.inhalt(versionen[i], bei: s)
+        alt = Git.inhalt(versionen[i], bei: s).map { Sichern.lf($0).text }
         zeilen = alt.map { Git.vergleich(alt: $0, neu: m.text) } ?? []
     }
 

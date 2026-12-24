@@ -1,6 +1,6 @@
 [package]
 name = "heft-kern"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 
 [dependencies]
@@ -10,6 +10,7 @@ typst-layout = "0.15.1"
 typst-kit = { version = "0.15.1", features = ["scan-fonts"] }
 typst-render = "0.15.1"
 pulldown-cmark = "0.13"
+unicode-normalization = "0.1"
 toml = "1"
 roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }

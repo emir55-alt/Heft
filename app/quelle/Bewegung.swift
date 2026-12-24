@@ -22,13 +22,6 @@ enum Bewegung {
     static var gleit: Animation { a(gleitF) }
     static var druck: Animation { a(druckF) }
     static var ueber: Animation { .easeInOut(duration: still ? 0.15 : 0.2) }
-    /// Kinderzeilen eines Ordners: gestaffelt herein, schnell hinaus.
-    static func zeile(_ i: Int) -> AnyTransition {
-        still ? .opacity : .asymmetric(
-            insertion: AnyTransition.offset(x: -10, y: -18).combined(with: .scale(scale: 0.9, anchor: .topLeading)).combined(with: .opacity).animation(auf.delay(Double(min(i, 12)) * 0.05)),
-            removal: AnyTransition.offset(y: -10).combined(with: .opacity).animation(.easeIn(duration: 0.16)))
-    }
-
     /// Ansichten schieben sich als Ganzes herein und hinaus.
     static func schub(_ kante: Edge) -> AnyTransition { still ? .opacity : .move(edge: kante) }
 

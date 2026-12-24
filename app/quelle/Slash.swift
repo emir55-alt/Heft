@@ -44,6 +44,7 @@ enum Slash {
     static var start = -1                 // Position des "/"
     static var treffer: [Eintrag] = []
     static var wahl = 0
+    static var gewaehlt = false           // mit ↑/↓/Tab selbst ausgesucht
     static var abgelehnt = -1             // mit Esc geschlossener "/"
     static var menue: NSView?
     static var monitor: Any?
@@ -58,6 +59,9 @@ enum Slash {
         let s = tv.string as NSString, c = tv.selectedRange().location
         // "[[" in derselben Zeile links vom Cursor, ohne "]" dazwischen: Seitenvorschläge
         let zeile = s.lineRange(for: NSRange(location: c, length: 0)).location
+        // in Code bleibt "/" und "[[" reiner Text: Zaun, oder ungerade Zahl Backticks links in der Zeile
+        let ticks = s.substring(with: NSRange(location: zeile, length: c - zeile)).utf16.filter { $0 == 0x60 }.count
+        if (tv as? Textansicht)?.imCode(c) == true || ticks % 2 == 1 { schliesse(); return }
         let kl = s.range(of: "[[", options: .backwards, range: NSRange(location: zeile, length: c - zeile))
         let vf = kl.length > 0 ? s.substring(with: NSRange(location: NSMaxRange(kl), length: c - NSMaxRange(kl))) : ""
         if kl.length > 0, kl.location != abgelehnt, !vf.contains("]"), !vf.contains("|") {
@@ -90,6 +94,9 @@ enum Slash {
     /// Taste fürs offene Menü; true = verbraucht.
     static func taste(_ code: UInt16, shift: Bool = false) -> Bool {
         guard offen else { return false }
+        // ohne Filtertext und ohne eigene Wahl ist Return ein Zeilenumbruch ("Pfad ist /" am Satzende)
+        if code == 36 || code == 76, !gewaehlt, let tv = ansicht, tv.selectedRange().location == start + (verweis ? 2 : 1) { schliesse(); return false }
+        if [125, 126, 48].contains(code) { gewaehlt = true }
         switch code {
         case 125: wahl = (wahl + 1) % treffer.count; zeige()
         case 48: wahl = (wahl + (shift ? treffer.count - 1 : 1)) % treffer.count; zeige()   // Tab / ⇧Tab
@@ -133,7 +140,7 @@ enum Slash {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { m.removeFromSuperview() }
             } else { Bewegung.takte(0.12, { t in m.alphaValue = 1 - t / 0.12 }, fertig: { m.removeFromSuperview() }) }
         }
-        menue = nil; start = -1; verweis = false
+        menue = nil; start = -1; verweis = false; gewaehlt = false
         if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
         if let m = mausMonitor { NSEvent.removeMonitor(m); mausMonitor = nil }
         if let o = selBeobachter { NotificationCenter.default.removeObserver(o); selBeobachter = nil }

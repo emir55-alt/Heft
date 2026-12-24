@@ -4,8 +4,16 @@ import Foundation
 struct SichernFehler: Error { let text: String }
 
 enum Sichern {
+    /// Reine CRLF-Dateien liegen im Speicher mit LF, beim Schreiben kommen die CRLF zurück. Gemischte bleiben, wie sie sind.
+    static func lf(_ t: String) -> (text: String, crlf: Bool) {
+        let ohne = t.replacingOccurrences(of: "\r\n", with: "")
+        guard ohne.utf16.count != t.utf16.count, !ohne.utf16.contains(10) else { return (t, false) }
+        return (t.replacingOccurrences(of: "\r\n", with: "\n"), true)
+    }
+
     static func schreibe(_ text: String, nach url: URL) throws {
         let daten = Data(text.utf8)
+        let url = url.resolvingSymlinksInPath()   // ein Symlink bleibt einer, geschrieben wird sein Ziel
         let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).heft-tmp")
         defer { try? FileManager.default.removeItem(at: tmp) }
         try daten.write(to: tmp)

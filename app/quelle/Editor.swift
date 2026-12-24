@@ -84,6 +84,13 @@ final class Textansicht: NSTextView {
         if t != nil { merkeLage(r) }
         return true
     }
+    var ohneSeite: ((String) -> Bool)?   // Tippen ohne offene Seite öffnet das Blatt
+    var seiteFehlt: () -> Bool = { false }
+    override func doCommand(by s: Selector) {
+        // Return und Tab ohne Seite legen nichts an
+        if seiteFehlt(), s == #selector(insertNewline(_:)) || s == #selector(insertTab(_:)) { return }
+        super.doCommand(by: s)
+    }
     override func becomeFirstResponder() -> Bool { defer { DispatchQueue.main.async { self.markeNachfuehren(); self.needsDisplay = true } }; return super.becomeFirstResponder() }
     override func resignFirstResponder() -> Bool { defer { DispatchQueue.main.async { self.markeNachfuehren(); self.needsDisplay = true } }; return super.resignFirstResponder() }
 
@@ -215,6 +222,8 @@ struct Editor: NSViewRepresentable {
         lm.textContainer = tc
         let tv = Textansicht(frame: .zero, textContainer: tc)
         tv.isRichText = false; tv.allowsUndo = true
+        tv.seiteFehlt = { [weak m] in m.map { $0.seite == nil && $0.code == nil } ?? false }
+        tv.ohneSeite = { [weak m, weak tv] t in tv?.seiteFehlt() == true && m?.tippeOhneSeite(t) == true }
         tv.usesFindBar = true; tv.isIncrementalSearchingEnabled = true   // ⌘F: Suchen und Ersetzen in der Seite
         tv.isAutomaticQuoteSubstitutionEnabled = false; tv.isAutomaticDashSubstitutionEnabled = false
         tv.isAutomaticTextReplacementEnabled = false; tv.isAutomaticSpellingCorrectionEnabled = false
@@ -285,6 +294,7 @@ struct Editor: NSViewRepresentable {
 
         private var schluessel = ""
         private var altPara = NSRange(location: 0, length: 0)
+        private var altAktiv = NSRange(location: 0, length: 0)   // alle Zeilen der Auswahl beim letzten Gestalten
         private var offen: (bereich: NSRange, delta: Int)?   // Textänderung seit der letzten Gestaltung
         private var mehrere = false                          // mehr als eine Änderung seit der letzten Gestaltung
         private var beobachter: Any?
@@ -310,11 +320,20 @@ struct Editor: NSViewRepresentable {
         private func gestaltet(_ tv: Textansicht) {
             let s = tv.string as NSString
             altPara = s.paragraphRange(for: NSRange(location: min(tv.selectedRange().location, s.length), length: 0))
+            altAktiv = s.paragraphRange(for: tv.selectedRange())
             offen = nil; mehrere = false
             schluessel = Self.schluessel(tv)
             tv.needsDisplay = true
             tv.ordneTabellen()
             tv.neuePunkte()
+        }
+
+        private func verschiebe() {
+            guard let tv = ansicht, let ts = tv.textStorage else { return }
+            Bilder.ordner = m.seite?.deletingLastPathComponent()
+            guard let g = Hervorhebung.anwendenAuswahl(ts, alt: tv.gestaltung, altAktiv: altAktiv, auswahl: tv.selectedRange()) else { gestalten(); return }
+            tv.gestaltung = g
+            gestaltet(tv)
         }
 
         /// Nach einer Textänderung: nur der betroffene Block, wenn das sicher geht, sonst alles.
@@ -340,11 +359,12 @@ struct Editor: NSViewRepresentable {
             guard let tv = ansicht, !setztText else { return }
             defer { tv.markeNachfuehren() }
             guard Self.schluessel(tv) != schluessel else { return }
-            if offen != nil { aktualisieren() } else { gestalten() }
+            if offen != nil { aktualisieren() } else { verschiebe() }
         }
 
         func textDidChange(_ n: Notification) {
             guard let tv = ansicht, ladeId == m.ladeId else { return }   // Modell ist schon bei der nächsten Seite: sonst landet der alte Text in ihrer Datei
+            if m.seite == nil, m.code == nil, tv.hasMarkedText() { return }   // halbes Totzeichen: erst insertText entscheidet
             Zeit.messe("gestalten") { if offen != nil || mehrere { aktualisieren() } }
             Zeit.messe("nachruecken") { tv.rueckeNach() }
             tv.markeNachfuehren()

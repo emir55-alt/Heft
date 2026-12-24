@@ -5,12 +5,18 @@ import CoreServices
 nonisolated struct Knoten: Identifiable, Hashable, Sendable {
     let url: URL
     let ordner: Bool
-    var kinder: [Knoten] = []
-    var id: String { url.path }
+    var kinder: [Knoten]
     /// Skript oder andere Textdatei: nur lesen, kein Verweisziel.
-    var code: Bool { !ordner && url.pathExtension.lowercased() != "md" }
-    var name: String { ordner || code ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent }
-    var seiten: Int { ordner ? kinder.reduce(0) { $0 + $1.seiten } : 1 }
+    let code: Bool
+    let name: String   // code und name einmal beim Einlesen: aus der URL kostet jeder Zugriff, Sortieren und Seitenleiste fragen tausendfach
+    var id: String { url.path }
+    var seiten: Int { ordner ? kinder.reduce(0) { $0 + $1.seiten } : code ? 0 : 1 }
+
+    init(url: URL, ordner: Bool, kinder: [Knoten] = []) {
+        self.url = url; self.ordner = ordner; self.kinder = kinder
+        code = !ordner && url.pathExtension.lowercased() != "md"
+        name = ordner || code ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent
+    }
 }
 
 nonisolated enum Tresor {
@@ -31,6 +37,15 @@ nonisolated enum Tresor {
         let deutsch = wurzel.appendingPathComponent("Deutsch")
         guard !fm.fileExists(atPath: deutsch.path), let res = Bundle.main.resourceURL?.appendingPathComponent("beispiel") else { return }
         try? fm.copyItem(at: res, to: deutsch)
+    }
+
+    enum Namensfehler { case leer, zeichen, vorhanden }
+    /// Titel oder Ordnername: die eine Regel für Blatt, Umbenennen und neuen Ordner. `ausser` = die Datei, die umbenannt wird.
+    static func pruefeName(_ n: String, endung: String = "", in ordner: URL, ausser: String? = nil) -> Namensfehler? {
+        if n.isEmpty { return .leer }
+        if n.contains(where: { "/:[]|".contains($0) }) || n.hasPrefix(".") { return .zeichen }   // [ ] | brechen [[Verweise]]
+        let da = (try? FileManager.default.contentsOfDirectory(atPath: ordner.path)) ?? []
+        return da.contains { $0 != ausser && $0.caseInsensitiveCompare(n + endung) == .orderedSame } ? .vorhanden : nil
     }
 
     /// Bau- und Paketordner aus Projekten bleiben unsichtbar. Gleiche Liste in kern/src/tresor.rs.

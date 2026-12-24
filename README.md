@@ -22,7 +22,7 @@ You type on the left. On the right is the real A4 page, typeset by [Typst](https
 
 ## Install
 
-1. Download `Heft-0.1.zip` from the [latest release](https://github.com/emir55-alt/Heft/releases/latest), unzip it and move **Heft** to Applications.
+1. Download `Heft-0.2.zip` from the [latest release](https://github.com/emir55-alt/Heft/releases/latest), unzip it and move **Heft** to Applications.
 2. Open it once. macOS will refuse, because the app is not notarized by Apple.
 3. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
 
@@ -52,6 +52,12 @@ One click saves the PDF: justified, hyphenated, with header and page number. Cli
 
 Every page is a `.md` file, every folder is a subject or project. No account, no cloud, no telemetry, no custom format. Delete Heft and your notes don't notice.
 
+The sidebar shows your subjects, and one click opens a subject's pages. ⌘N asks for a title and tells you which folder the page lands in before it exists.
+
+| One subject at a time | A new page says where it goes |
+|---|---|
+| ![The sidebar with the pages of one subject](bilder/fach.png) | ![The sheet for a new page with its title, subject and file path](bilder/neu.png) |
+
 ### Shows how it all connects
 
 Link pages with `[[Page]]`. Rename one and every link follows. The graph shows your notes as a galaxy you can hover, drag and zoom.
@@ -73,6 +79,7 @@ Link pages with `[[Page]]`. Rename one and every link follows. The graph shows y
 | Keys | What happens |
 |---|---|
 | `/` or `[[` | Insert a block or a link |
+| ⌘N | New page |
 | ⌘K | Search |
 | ⌘⇧P | Command palette |
 | ⌘1 ⌘2 ⌘3 | Write, Pages, Graph |
@@ -98,7 +105,7 @@ Link pages with `[[Page]]`. Rename one and every link follows. The graph shows y
 
 ## Good to know
 
-- **It's version 0.1.** Keep your notes in Git or a backup, as you would with any young editor.
+- **It's version 0.2.** Keep your notes in Git or a backup, as you would with any young editor.
 - **Hyphenation is German by default.** For English pages, click **Default** under the page title and change any setting. That puts a `formatvorlage.toml` in the folder. Set `sprache = "en"` and `region = "US"` in it.
 - **The default font is Calibri**, which comes with Microsoft Word. Without it, Heft uses Helvetica Neue. The raven calls this an upgrade.
 - There is no `.docx` export, and macOS only. Some error messages and the code comments are German.
@@ -135,7 +142,7 @@ zsh test-lauf.sh slash                                              # one mode
 zsh tests.sh $PWD/Heft.app $(mktemp -d) slash suche tabelle graph   # several at once, needs `timeout`
 ```
 
-More modes: `sichern`, `verweise`, `vorlage`, `tasten`, `palette`, `verlauf`, `diagramm`, `links`, `vorlagen`, `website`.
+More modes: `sichern`, `verweise`, `vorlage`, `tasten`, `palette`, `verlauf`, `diagramm`, `links`, `vorlagen`, `website`, `leiste`, `fehler`.
 
 </details>
 

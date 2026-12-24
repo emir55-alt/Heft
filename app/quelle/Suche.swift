@@ -112,9 +112,13 @@ enum Suche {
 
     static func beobachte(_ h: Heft) {
         heft = h
+        // Zuletzt bleibt über Neustarts; Tests, Demo und fremde Tresore rühren die Einstellung nicht an
+        let merken = !testbetrieb && !demoModus && ProcessInfo.processInfo.environment["HEFT_ROOT"] == nil
+        if merken { zuletzt = (UserDefaults.standard.stringArray(forKey: "zuletzt") ?? []).map { URL(fileURLWithPath: $0) } }
         abo = h.$seite.sink { u in
             guard let u else { return }
             zuletzt.removeAll { $0 == u }; zuletzt.insert(u, at: 0); if zuletzt.count > 8 { zuletzt.removeLast() }
+            if merken { UserDefaults.standard.set(zuletzt.map(\.path), forKey: "zuletzt") }
         }
     }
 
@@ -130,7 +134,7 @@ enum Suche {
         sammle(Tresor.lies())
         let wurzel = Tresor.wurzel.standardizedFileURL.path
         Task.detached {
-            let rohe: [(URL, String)] = urls.compactMap { u in (try? String(contentsOf: u, encoding: .utf8)).map { (u, $0) } }
+            let rohe: [(URL, String)] = urls.compactMap { u in (try? String(contentsOf: u, encoding: .utf8)).map { (u, Sichern.lf($0).text) } }
             let rest = 0.25 - (CACurrentMediaTime() - t0)
             if await MainActor.run(body: { laedt }) && rest > 0 { try? await Task.sleep(nanoseconds: UInt64(rest * 1e9)) }
             await MainActor.run {
@@ -140,7 +144,7 @@ enum Suche {
                     let ordner = u.deletingLastPathComponent().standardizedFileURL.path
                     let pfad = ordner == wurzel ? "" : String(ordner.dropFirst(wurzel.count + 1))
                     return Seite(url: u, name: u.deletingPathExtension().lastPathComponent, pfad: pfad, text: t, kopfEnde: Kopf.bereich(t as NSString).map(NSMaxRange) ?? 0)
-                }
+                }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }   // einmal hier statt je Tastendruck in finde()
                 if offen { aktualisiere() }
             }
         }
@@ -160,7 +164,8 @@ enum Suche {
         namen.sort { $0.1 != $1.1 ? $0.1 : $0.0.name.localizedStandardCompare($1.0.name) == .orderedAscending }
         var out = namen.map { Fund(url: $0.0.url, name: $0.0.name, pfad: $0.0.pfad, ausschnitt: nil, stelle: nil) }
         let schon = Set(out.map(\.url))
-        for s in seiten.sorted(by: { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) where !schon.contains(s.url) {
+        for s in seiten where !schon.contains(s.url) {   // seiten kommt nach Namen sortiert aus laden()
+            if out.count >= max { break }   // mehr wird nicht gezeigt, also auch kein Ausschnitt dafür
             let t = s.text as NSString
             let r = t.range(of: q, options: opt, range: NSRange(location: s.kopfEnde, length: t.length - s.kopfEnde))
             if r.location == NSNotFound { continue }
@@ -335,11 +340,16 @@ enum Suche {
     /// Öffnet den gewählten Treffer: Seite laden, Cursor an die Fundstelle, kurz markieren.
     static func bestaetige() async {
         guard wahl < funde.count, let h = heft else { return }
-        let f = funde[wahl]
+        let f = funde[wahl], q = anfrage.trimmingCharacters(in: .whitespaces)
         schliesse()
         if let a = f.aktion { a(); return }
-        h.oeffne(f.url)
-        guard let st = f.stelle, let cv = fenster?.contentView else { return }
+        let ziel = f.url.resolvingSymlinksInPath()
+        if h.code != nil || h.seite?.resolvingSymlinksInPath() != ziel { h.oeffne(f.url) }   // die offene Seite nicht neu laden
+        guard f.stelle != nil, h.seite?.resolvingSymlinksInPath() == ziel, let cv = fenster?.contentView else { return }
+        // im Editorstand suchen: er kann von der gelesenen Datei abweichen
+        let t = h.text as NSString, k = Kopf.bereich(t).map(NSMaxRange) ?? 0
+        let st = t.range(of: q, options: opt, range: NSRange(location: k, length: t.length - k))
+        guard st.location != NSNotFound else { return }
         for _ in 0..<60 {
             if let tv = textansicht(cv), tv.string == h.text, (tv.string as NSString).length >= NSMaxRange(st) {
                 tv.setSelectedRange(st)

@@ -1,5 +1,5 @@
 // Markdown-Hervorhebung: nur Attribute, der Text selbst wird nie angefasst.
-// shortcut: bei jeder Änderung wird der ganze Text neu gestaltet (reicht für Schulseiten), bei sehr langen Dateien nur den Absatz um den Cursor.
+// Tippen und Zeilenwechsel gestalten nur die betroffenen Zeilen (`anwendenTeil`, `anwendenAuswahl`), sonst den ganzen Text.
 import AppKit
 
 struct Gestaltung {
@@ -82,24 +82,45 @@ enum Hervorhebung {
         let s = ts.string as NSString
         guard auswahl.length == 0, aend.location >= 0, NSMaxRange(aend) <= s.length else { return nil }
         guard aend.location > max(alt.kopfEnde, Kopf.bereich(s).map(NSMaxRange) ?? 0) else { return nil }
-        func imZaun(_ p: Int) -> Bool { alt.codebloecke.contains { $0.location < p && p < NSMaxRange($0) } }
-        var von = s.lineRange(for: NSRange(location: aend.location, length: 0)).location
-        if let c = alt.codebloecke.first(where: { $0.location < von && von < NSMaxRange($0) }) { von = c.location }
-        while von > 0, istBild(s, von - 1) || s.character(at: s.lineRange(for: NSRange(location: von - 1, length: 0)).location) == 0x7C { von = s.lineRange(for: NSRange(location: von - 1, length: 0)).location }
-        var ende0 = NSMaxRange(aend) >= s.length ? s.length : NSMaxRange(s.lineRange(for: NSRange(location: NSMaxRange(aend), length: 0)))
-        Bloecke.zitatGruppe(s, &von, &ende0)
         let para = s.paragraphRange(for: NSRange(location: min(auswahl.location, s.length), length: 0))
-        var g = Gestaltung()
         ts.beginEditing()
-        let ende = lauf(ts, s, &g, von: von, auswahl: auswahl, para: para, mindestens: ende0, stopp: { !imZaun($0 - delta) }, jeZeile: true)
+        let (r, von, ende) = block(ts, s, alt: alt, aend: aend, delta: delta, auswahl: auswahl, para: para)
         // alter aktiver Absatz (in neuen Koordinaten) und neuer müssen im neu gestalteten Block liegen, sonst bleiben Reste
         let editAltEnde = NSMaxRange(aend) - delta
         let altOk: Bool
         if NSMaxRange(altPara) <= aend.location { altOk = altPara.location >= von && NSMaxRange(altPara) <= ende }
         else if altPara.location >= editAltEnde { altOk = altPara.location + delta >= von && NSMaxRange(altPara) + delta <= ende }
         else { altOk = true }
-        let ok = altOk && para.location >= von && NSMaxRange(para) <= ende
-        if !ok { ts.endEditing(); return nil }
+        ts.endEditing()
+        guard altOk && para.location >= von && NSMaxRange(para) <= ende else { return nil }
+        teilErfolge += 1
+        return (r, para)
+    }
+
+    /// Nur Cursor oder Auswahl gewandert: die vorher und die jetzt aktiven Zeilen neu gestalten. nil = der Kopf ist betroffen, alles neu.
+    static func anwendenAuswahl(_ ts: NSTextStorage, alt: Gestaltung, altAktiv: NSRange, auswahl: NSRange) -> Gestaltung? {
+        let s = ts.string as NSString
+        let kopfEnde = max(alt.kopfEnde, Kopf.bereich(s).map(NSMaxRange) ?? 0)
+        let neu = s.paragraphRange(for: auswahl)
+        guard altAktiv.location >= kopfEnde, neu.location >= kopfEnde, NSMaxRange(altAktiv) <= s.length else { return nil }
+        let para = s.paragraphRange(for: NSRange(location: auswahl.location, length: 0))
+        var g = alt
+        ts.beginEditing()
+        for r in [altAktiv, neu] { g = block(ts, s, alt: g, aend: r, delta: 0, auswahl: auswahl, para: para).0 }
+        ts.endEditing()
+        return g
+    }
+
+    /// Gestaltet den Block um `aend` neu (innerhalb von beginEditing) und setzt seine Listen in `alt` ein. Gibt auch Anfang und Ende des Blocks zurück.
+    private static func block(_ ts: NSTextStorage, _ s: NSString, alt: Gestaltung, aend: NSRange, delta: Int, auswahl: NSRange, para: NSRange) -> (Gestaltung, Int, Int) {
+        func imZaun(_ p: Int) -> Bool { alt.codebloecke.contains { $0.location < p && p < NSMaxRange($0) } }
+        var von = s.lineRange(for: NSRange(location: aend.location, length: 0)).location
+        if let c = alt.codebloecke.first(where: { $0.location < von && von < NSMaxRange($0) }) { von = c.location }
+        while von > 0, istBild(s, von - 1) || s.character(at: s.lineRange(for: NSRange(location: von - 1, length: 0)).location) == 0x7C { von = s.lineRange(for: NSRange(location: von - 1, length: 0)).location }
+        var ende0 = NSMaxRange(aend) >= s.length ? s.length : NSMaxRange(s.lineRange(for: NSRange(location: NSMaxRange(aend), length: 0)))
+        Bloecke.zitatGruppe(s, &von, &ende0)
+        var g = Gestaltung()
+        let ende = lauf(ts, s, &g, von: von, auswahl: auswahl, para: para, mindestens: ende0, stopp: { !imZaun($0 - delta) }, jeZeile: true)
         let altEnde = ende - delta
         func mische(_ a: [NSRange], _ n: [NSRange]) -> [NSRange] {
             a.filter { NSMaxRange($0) <= von } + n + a.filter { $0.location >= altEnde }.map { NSRange(location: $0.location + delta, length: $0.length) }
@@ -115,9 +136,7 @@ enum Hervorhebung {
         r.tabellen = mische(alt.tabellen, g.tabellen); r.linien = mische(alt.linien, g.linien)
         r.hinweise = alt.hinweise.filter { NSMaxRange($0.ganz) <= von } + g.hinweise + alt.hinweise.filter { $0.ganz.location >= altEnde }.map { $0.verschoben(delta) }
         r.kopfEnde = alt.kopfEnde
-        ts.endEditing()
-        teilErfolge += 1
-        return (r, para)
+        return (r, von, ende)
     }
 
     /// Die Zeilenschleife. Läuft ab `von` mindestens bis `mindestens`, danach bis `stopp` ja sagt (nil = bis zum Ende). Gibt das Ende zurück.

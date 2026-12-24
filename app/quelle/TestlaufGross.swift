@@ -70,7 +70,8 @@ enum TestlaufGross {
             await miss("Tippen, Sichern", 3) { Bewegung.takte(1, { z in if Int(z * 20) > n { n += 1; tv.insertText("x", replacementRange: tv.selectedRange()) } }) }
         }
         if let o = m.baum.first(where: { $0.ordner }) {
-            await miss("Ordner zu/auf") { withAnimation(Bewegung.zu) { m.waehle(o) }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { withAnimation(Bewegung.auf) { m.waehle(o) } } }
+            await miss("Fach auf/zu") { m.waehle(o); DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { m.fachOffen = nil } }
+            await miss("Blatt auf/zu") { m.neueSeite(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { m.blattZu() } }
         }
         await miss("-> Seiten") { withAnimation(Bewegung.gleit) { m.modus = .seiten } }
         await t.warte(1.5)

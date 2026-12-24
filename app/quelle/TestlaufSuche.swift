@@ -53,6 +53,7 @@ enum TestlaufSuche {
         pruefe("\"saure\" findet Säuren, \"salz\" Name vor Inhalt", Suche.finde("salz", in: Suche.seiten, zuletzt: []).map(\.name) == ["Salze", "Säuren"])
         let wa = Suche.finde("wasser", in: Suche.seiten, zuletzt: [])
         pruefe("Wasser: Name zuerst, dann Inhalt (max 30)", wa.first?.name == "Wasser" && wa.count == 5)
+        pruefe("Begrenzung: dieselben ersten Treffer wie ohne", [1, 3].allSatisfy { k in Suche.finde("e", in: Suche.seiten, zuletzt: [], max: k).map(\.url) == Array(Suche.finde("e", in: Suche.seiten, zuletzt: [], max: 1000).prefix(k)).map(\.url) })
         let s = Suche.funde.last!.ausschnitt?.string ?? ""
         pruefe("Ausschnitt ohne Markdown-Zeichen", !s.contains("*") && !s.contains("- ") && s.lowercased().contains("zelle"))
         func aus(_ zeile: String, _ q: String) -> String { let t = zeile as NSString; return Suche.ausschnitt(t, t.range(of: q)).string }

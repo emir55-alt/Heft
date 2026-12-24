@@ -16,7 +16,7 @@ extension Textansicht {
         return Zeilenlage(anfang: z.location, text: s.substring(with: z), col: a.location - z.location)
     }
 
-    private func imCode(_ ort: Int) -> Bool {
+    func imCode(_ ort: Int) -> Bool {
         let len = (string as NSString).length
         return gestaltung.codebloecke.contains { $0.location <= ort && (ort < NSMaxRange($0) || (NSMaxRange($0) == len && ort == len && !string.hasSuffix("\n"))) }
     }
@@ -65,6 +65,10 @@ extension Textansicht {
 
     /// `"` + Leertaste am Zeilenanfang macht ein Zitat (wie in Notion).
     override func insertText(_ text: Any, replacementRange: NSRange) {
+        if ohneSeite?((text as? String) ?? (text as? NSAttributedString)?.string ?? "") == true {
+            if hasMarkedText() { inputContext?.discardMarkedText(); string = ""; unmarkText() }   // Totzeichen (´ + e) war schon halb im Text
+            return
+        }
         if (text as? String) == " ", replacementRange.location == NSNotFound, let z = lage(), z.col == 1, z.text.hasPrefix("\""), !imCode(z.anfang) {
             tausche(NSRange(location: z.anfang, length: 1), "> ", cursor: z.anfang + 2); return
         }

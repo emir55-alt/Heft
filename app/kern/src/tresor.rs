@@ -1,7 +1,7 @@
 // Nur-Lesen-Abfragen auf den Tresor für die CLI (JSON Lines) und den Graphen der App.
 use crate::links::{falte, links, loese};
 use crate::md;
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -39,9 +39,7 @@ pub fn titel(s: &Seite) -> String {
 }
 
 fn kopffeld(text: &str, k: &str) -> Option<String> {
-    let r = text.strip_prefix("---\n")?;
-    let e = r.find("\n---")?;
-    r[..e].lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(':')).map(|v| v.trim().trim_matches(['"', '\'']).to_string()).filter(|v| !v.is_empty())
+    md::kopf(text)?.0.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(':')).map(|v| v.trim().trim_matches(['"', '\'']).to_string()).filter(|v| !v.is_empty())
 }
 
 /// UTC-ISO ohne Zusatzpaket (Tageszählung nach Howard Hinnant).
@@ -118,8 +116,7 @@ pub fn graph(s: &[Seite]) -> Value {
 pub fn gliederung(s: &Seite) -> Vec<Value> {
     let mut o = vec![];
     let mut cur: Option<(usize, usize, String)> = None;
-    let o_ = Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
-    for (e, r) in Parser::new_ext(&s.text, o_).into_offset_iter() {
+    for (e, r) in Parser::new(&md::ohne_kopf(&s.text)).into_offset_iter() {
         match e {
             Event::Start(Tag::Heading { level, .. }) => cur = Some((level as usize, s.text[..r.start].matches('\n').count() + 1, String::new())),
             Event::Text(t) | Event::Code(t) => if let Some(c) = cur.as_mut() { c.2.push_str(&t) },

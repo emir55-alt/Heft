@@ -46,9 +46,10 @@ enum Vorlagen {
         if !fm.fileExists(atPath: u.path) {
             let v = liste().first { ["tagesnotiz", "daily note"].contains($0.name.lowercased()) }
             let inhalt = (v.flatMap { try? String(contentsOf: $0.url, encoding: .utf8) }).map { fuelle($0, titel: tag, datum: datum) } ?? "# \(tag)\n"
-            do { try fm.createDirectory(at: ordner, withIntermediateDirectories: true); try Data(inhalt.utf8).write(to: u) }
+            do { try fm.createDirectory(at: ordner, withIntermediateDirectories: true); try Data(inhalt.utf8).write(to: u, options: .withoutOverwriting) }
+            catch let e as CocoaError where e.code == .fileWriteFileExists {}   // gerade von außen angelegt: nur öffnen
             catch { h.meldung = error.localizedDescription; return nil }
-            h.aufgeklappt.insert(ordner.path); h.neuLesen()
+            h.neuLesen()
         }
         h.oeffne(u)
         return u

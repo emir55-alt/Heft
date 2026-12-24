@@ -74,7 +74,7 @@ pub fn vorlage(t: &Teile) -> Result<Vorlage, String> {
     if let Some(m) = doc.descendants().filter(|n| n.tag_name().name() == "sectPr").last().and_then(|s| kind(s, "pgMar")) {
         let s = &mut v.seite;
         for (k, f) in [("top", &mut s.rand_oben), ("right", &mut s.rand_rechts), ("bottom", &mut s.rand_unten), ("left", &mut s.rand_links), ("header", &mut s.kopf_abstand), ("footer", &mut s.fuss_abstand)] {
-            if let Some(x) = zahl(Some(m), k) { *f = cm(x) }
+            if let Some(x) = zahl(Some(m), k) { *f = cm(x.abs()) }   // negativ heißt in Word "fester Rand"
         }
     }
 

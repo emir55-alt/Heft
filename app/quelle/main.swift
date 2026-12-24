@@ -25,11 +25,11 @@ final class App: NSObject, NSApplicationDelegate {
         f.contentView = NSHostingView(rootView: Wurzel(m: heft))
         f.isReleasedWhenClosed = false
         fenster = f
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in MainActor.assumeIsolated { e.window === self?.fenster && self?.esc(e.keyCode, e.modifierFlags) == true ? nil : e } }
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in MainActor.assumeIsolated { e.window === self?.fenster && (self?.esc(e.keyCode, e.modifierFlags) == true || self?.tippe(e) == true) ? nil : e } }
         if testbetrieb {
             f.setFrameOrigin(NSPoint(x: -20000, y: -20000))
             f.orderFrontRegardless()
-            Task { if await Demo.versuche(self) { return }; if await TestlaufPalette.versuche(self) { return }; if await TestlaufVerlauf.versuche(self) { return }; if await TestlaufDiagramm.versuche(self) { return }; if await TestlaufLinks.versuche(self) { return }; if await TestlaufVorlagen.versuche(self) { return }; if await TestlaufWebsite.versuche(self) { return }; if await TestlaufTasten.versuche(self) { return }; if await TestlaufHell.versuche(self) { return }; if await TestlaufSprache.versuche(self) { return }; if await TestlaufSuche.versuche(self) { return }; if await TestlaufVorlage.versuche(self) { return }; if await TestlaufBilder.versuche(self) { return }; if await TestlaufTempo.versuche(self) { return }; if await TestlaufGross.versuche(self) { return }; if await TestlaufCode.versuche(self) { return }; if await TestlaufPflege.versuche(self) { return }; if await TestlaufBloecke.versuche(self) { return }; if await TestlaufTabelle.versuche(self) { return }; if await TestlaufB.versuche(self) { return }; if await TestlaufVerweise.versuche(self) { return }; await Testlauf(self).los() }
+            Task { if await Demo.versuche(self) { return }; if await TestlaufPalette.versuche(self) { return }; if await TestlaufVerlauf.versuche(self) { return }; if await TestlaufDiagramm.versuche(self) { return }; if await TestlaufLinks.versuche(self) { return }; if await TestlaufVorlagen.versuche(self) { return }; if await TestlaufWebsite.versuche(self) { return }; if await TestlaufTasten.versuche(self) { return }; if await TestlaufHell.versuche(self) { return }; if await TestlaufSprache.versuche(self) { return }; if await TestlaufSuche.versuche(self) { return }; if await TestlaufVorlage.versuche(self) { return }; if await TestlaufBilder.versuche(self) { return }; if await TestlaufTempo.versuche(self) { return }; if await TestlaufGross.versuche(self) { return }; if await TestlaufCode.versuche(self) { return }; if await TestlaufPflege.versuche(self) { return }; if await TestlaufBloecke.versuche(self) { return }; if await TestlaufTabelle.versuche(self) { return }; if await TestlaufB.versuche(self) { return }; if await TestlaufVerweise.versuche(self) { return }; if await TestlaufLeiste.versuche(self) { return }; if await TestlaufFehler.versuche(self) { return }; await Testlauf(self).los() }
         } else {
             f.center()
             if demoModus { f.orderFrontRegardless() } else { f.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }   // Demo stiehlt keinen Fokus
@@ -42,13 +42,37 @@ final class App: NSObject, NSApplicationDelegate {
         for u in urls where u.pathExtension.lowercased() == "docx" { Task { await heft.wordVorlage(u) } }
         for u in urls where u.scheme == "heft" { Verknuepfung.verarbeite(u, heft) }
     }
-    func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { heft.sichern(); return .terminateNow }
+    func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply {
+        heft.titelUebernehmen()
+        let sicher = heft.sichern()
+        if testbetrieb { return sicher ? .terminateNow : .terminateCancel }
+        if sicher, heft.rettung == nil { return .terminateNow }
+        let d = NSAlert()
+        d.messageText = sicher ? T("Text gerettet", "Text rescued") : T("Der Text lässt sich nirgends sichern.", "The text cannot be saved anywhere.")
+        d.informativeText = (sicher ? heft.rettung : heft.meldung) ?? ""
+        if sicher { d.runModal(); return .terminateNow }
+        d.addButton(withTitle: T("Nicht beenden", "Don’t Quit")); d.addButton(withTitle: T("Trotzdem beenden", "Quit Anyway"))
+        if d.runModal() == .alertSecondButtonReturn { return .terminateNow }
+        fenster.makeKeyAndOrderFront(nil)   // das Schließen des Fensters kann das Beenden ausgelöst haben
+        return .terminateCancel
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
 
     /// Esc im Graph: zurück zum Schreiben. Nicht in "Seiten": dort schreibt man weiter, Esc gehört dem Text.
     func esc(_ code: UInt16, _ mods: NSEvent.ModifierFlags) -> Bool {
-        guard code == 53, mods.intersection([.command, .option, .control, .shift]).isEmpty, heft.modus == .graph, !Suche.offen, !Slash.offen else { return false }
-        zeigeSchreiben(); return true
+        guard code == 53, mods.intersection([.command, .option, .control, .shift]).isEmpty, !Suche.offen, !Slash.offen else { return false }
+        if heft.blattTitel != nil { heft.blattZu() }
+        else if heft.modus == .graph { zeigeSchreiben() }
+        else if heft.fachOffen != nil, !(fenster.firstResponder is NSText) { heft.fachOffen = nil }   // im Text gehört Esc dem Editor
+        else { return false }
+        return true
+    }
+
+    /// Tasten, die kein Textfeld bekommt: ohne offene Seite (oder bevor das Titelfeld den Fokus hat) gehen sie ins Blatt.
+    func tippe(_ e: NSEvent) -> Bool {
+        guard e.modifierFlags.intersection([.command, .control]).isEmpty, heft.modus != .graph, !Suche.offen, !(fenster.firstResponder is NSText),
+              let z = e.characters, let c = z.unicodeScalars.first, c.value > 32, c.value != 127, !(0xF700...0xF8FF).contains(c.value) else { return false }
+        return heft.tippeOhneSeite(z)
     }
 
     @objc func neueSeite() { heft.neueSeite() }

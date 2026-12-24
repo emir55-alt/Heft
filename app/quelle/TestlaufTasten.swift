@@ -125,9 +125,16 @@ enum TestlaufTasten {
         // 8. Seiten blättern
         f.makeFirstResponder(tv)
         let erste = m.seite
-        await taste(45, "n", .command); await t.warte(0.5)
+        await taste(45, "n", .command); await t.warte(0.6)
+        pruefe("⌘N öffnet das Blatt, legt noch nichts an", m.blattTitel == "" && m.seite == erste)
+        await tippe("Zweite")
+        pruefe("Tippen landet im Titel", m.blattTitel == "Zweite", m.blattTitel ?? "nil")
+        let fach = m.ziel
+        await pfeil(125, NSDownArrowFunctionKey); await pfeil(126, NSUpArrowFunctionKey)
+        pruefe("↓/↑ im Titel wechseln das Fach und zurück", m.ziel == fach && m.blattTitel == "Zweite")
+        await ret(); await t.warte(0.6)
         let zweite = m.seite
-        pruefe("⌘N legt eine Seite an", zweite != nil && zweite != erste)
+        pruefe("Return legt die Seite an", zweite != nil && zweite != erste && m.blattTitel == nil)
         await pfeil(126, NSUpArrowFunctionKey, [.command, .option]); await t.warte(0.3)
         let hoch = m.seite
         await pfeil(125, NSDownArrowFunctionKey, [.command, .option]); await t.warte(0.3)

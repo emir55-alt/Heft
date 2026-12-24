@@ -30,6 +30,40 @@ enum Demo {
             if ProcessInfo.processInfo.environment["HEFT_OUT"] != nil { t.bild("galaxie-zoom.png") }
             await t.warte(3); log("fertig"); return true
         }
+        if let fach = ProcessInfo.processInfo.environment["HEFT_DEMO_LEISTE"] {   // Zustände der Seitenleiste für Aufnahmen; Wert = "Fach/Projektordner"
+            let teile = fach.split(separator: "/").map(String.init), f = teile[0], projekt = f + "/" + teile[1]
+            func halt(_ n: String) async { await t.warte(1.3); log("BILD \(n)"); await t.warte(1.2) }
+            func film(_ n: String, _ tue: () -> Void) async { log("FILM \(n)"); await t.warte(1); tue(); await t.warte(1.6) }
+            UI.s.setze(hell: false, fenster: a.fenster, animiert: false)
+            let da = Heft.seitenFolge(m.kinder(f) ?? [])
+            for k in da.prefix(3).reversed() { m.oeffne(k.url); await t.warte(0.1) }
+            if ProcessInfo.processInfo.environment["HEFT_DEMO_BREITEN"] != nil {   // nur die Werkzeugleiste bei Halbbild und darüber
+                for b in [756, 900, 1100, 756] {
+                    var r = a.fenster.frame; r.size.width = CGFloat(b); a.fenster.setFrame(r, display: true); await halt("breite-\(b)")
+                }
+                log("fertig"); exit(0)
+            }
+            m.fachOffen = nil; m.aufgeklappt = []
+            await halt("1-uebersicht")
+            await film("fachwechsel") { m.oeffneFach(f) }
+            await halt("2-fach")
+            m.aufgeklappt.insert(projekt); await halt("3-projekt")
+            m.aufgeklappt = []; m.fachOffen = nil; await t.warte(1)
+            await film("blatt") { m.neueSeite() }
+            await halt("4-blatt")
+            m.blattTitel = "a/b"; m.blattAnlegen(); await halt("5-meldung")
+            m.blattTitel = "Neue Testseite"; m.blattMeldung = nil; m.zielWechseln(1); m.zielWechseln(-1); await t.warte(0.5); m.blattAnlegen()
+            await halt("6-angelegt")
+            UI.s.setze(hell: true, fenster: a.fenster, animiert: false)
+            await halt("7-hell-fach")
+            m.neueSeite(); await halt("8-hell-blatt"); m.blattZu(); m.fachOffen = nil; await halt("9-hell-uebersicht")
+            UI.s.setze(hell: false, fenster: a.fenster, animiert: false)
+            var r = a.fenster.frame; r.origin.y += r.height - 560; r.size = NSSize(width: 760, height: 560); a.fenster.setFrame(r, display: true)
+            await halt("10-schmal")
+            m.oeffneFach(f); await halt("11-schmal-fach")
+            m.neueSeite(); await halt("12-schmal-blatt")
+            await t.warte(1); log("fertig"); exit(0)
+        }
         if let name = ProcessInfo.processInfo.environment["HEFT_DEMO_README"] {   // Zustände für die README-Bilder, je 3 s; Wert = Name der Seite
             guard let k = t.suche(m.baum, name), let tv = t.findeText(a.fenster.contentView!) else { print("DEMO abgebrochen: keine Seite \(name)"); exit(2) }
             UI.s.setze(hell: true, fenster: a.fenster, animiert: false); m.waehle(k); await t.warte(0.6)
@@ -104,8 +138,8 @@ enum Demo {
         m.waehle(seite); await t.warte(0.8)
         let ordner = m.baum.first { $0.ordner }!
 
-        log("ordner-zu"); withAnimation(Bewegung.zu) { m.waehle(ordner) }; await t.warte(1.2)
-        log("ordner-auf"); withAnimation(Bewegung.auf) { m.waehle(ordner) }; await t.warte(1.4)
+        log("fach-auf"); m.waehle(ordner); await t.warte(1.2)
+        log("fach-zu"); m.fachOffen = nil; await t.warte(1.4)
         log("seitenwechsel"); withAnimation(Bewegung.gleit) { m.waehle(seite) }; await t.warte(1.2)
         log("suche-auf"); Suche.zeige(a); await t.warte(0.5)
         Suche.setze("Bei"); await t.warte(1.2)

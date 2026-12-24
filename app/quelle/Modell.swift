@@ -22,8 +22,12 @@ nonisolated func entpackt(_ b: NSImage) -> NSImage {
 
 final class Heft: ObservableObject {
     @Published var baum: [Knoten] = []
-    @Published var auswahl: URL?              // Seite oder Ordner
-    @Published var aufgeklappt: Set<String> = []
+    @Published var fachOffen: String?         // Fach der zweiten Ebene der Leiste ("" = ohne Fach), nil = Übersicht
+    @Published var ziel = ""                  // Ordner, in dem ⌘N anlegt, relativ zum Tresor
+    @Published var aufgeklappt: Set<String> = []   // offene Projektordner, relativ zum Tresor
+    @Published var blattTitel: String?        // Titel im Neue-Seite-Blatt, nil = zu
+    @Published var blattMeldung: String?
+    @Published var blattN = 0                 // zählt Ablehnungen: löst das Schütteln aus
     @Published var modus: Modus = .schreiben { didSet { if modus == .seiten { vorschauPlanen(sofort: true) }; if modus == .graph { sichern() } } }
     let graph = GraphModell()
     @Published var ungesichert = false
@@ -66,7 +70,6 @@ final class Heft: ObservableObject {
         Tresor.anlegen()
         try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         neuLesen()
-        aufgeklappt = Set(baum.filter(\.ordner).map(\.id))
         beobachter = Beobachter(Tresor.wurzel) { [weak self] in self?.neuLesenHinten() }
         // Undo/Redo ändern nur den Textspeicher; didChangeNotification kommt dabei nicht verlässlich. Danach Modell nachziehen.
         NotificationCenter.default.addObserver(forName: NSTextStorage.didProcessEditingNotification, object: nil, queue: .main) { [weak self] n in
@@ -85,6 +88,7 @@ final class Heft: ObservableObject {
     func neuLesen() {
         leseLauf += 1   // ein noch laufendes Lesen im Hintergrund ist damit überholt
         baum = Tresor.lies(); _ = pruefeExtern(voll: false)
+        pruefeZiel()
         verweiseNeu(Verweise.liste(baum, Tresor.wurzel))
     }
 
@@ -97,7 +101,7 @@ final class Heft: ObservableObject {
             let b = Tresor.lies(w), l = Verweise.liste(b, w), gleich = b == alt
             await MainActor.run { [weak self] in
                 guard let self, mein == self.leseLauf else { return }
-                if !gleich { self.baum = b }
+                if !gleich { self.baum = b; self.pruefeZiel() }
                 self.verweiseNeu(l)
             }
         }
@@ -115,8 +119,7 @@ final class Heft: ObservableObject {
         guard !name.isEmpty, !name.contains("..") else { return }
         let basis = name.contains("/") ? Tresor.wurzel : (seite?.deletingLastPathComponent() ?? Tresor.wurzel)
         let url = basis.appendingPathComponent(name + ".md")
-        do { try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true); if !FileManager.default.fileExists(atPath: url.path) { try Data().write(to: url) } } catch { meldung = error.localizedDescription; return }
-        aufgeklappt.insert(url.deletingLastPathComponent().path)
+        do { try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true); if !FileManager.default.fileExists(atPath: url.path) { try Data().write(to: url, options: .withoutOverwriting) } } catch { meldung = error.localizedDescription; return }
         neuLesen()
         oeffne(url)
     }
@@ -132,10 +135,36 @@ final class Heft: ObservableObject {
         return u
     }
 
-    private func konfliktSichern(neu: Bool) {
-        guard let s = seite else { return }
-        if neu || konfliktZiel == nil { konfliktZiel = konfliktDatei(s) }
-        do { try Sichern.schreibe(text, nach: konfliktZiel!); ungesichert = false } catch { meldung = T("Konfliktdatei fehlgeschlagen: ", "Conflict file failed: ") + error.localizedDescription }
+    /// Wo und warum der Text zuletzt gerettet wurde. Überlebt das Öffnen der nächsten Seite.
+    var rettung: String?
+    private var crlf = false            // Zeilenenden der offenen Datei
+    private var aufPlatte: String { crlf ? text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r\n") : text }
+
+    /// Rettet den Text in eine Konfliktdatei: neben der Seite, sonst im Tresor, sonst im Anwendungsordner.
+    /// Überschreibt nur die eigene frühere Rettungsdatei. false = nirgends.
+    @discardableResult
+    private func konfliktSichern(neu: Bool, grund: String) -> Bool {
+        guard let s = seite else { return false }
+        let fm = FileManager.default
+        let gerettet = testbetrieb ? URL(fileURLWithPath: ProcessInfo.processInfo.environment["HEFT_OUT"] ?? NSTemporaryDirectory()).appendingPathComponent("Gerettet")
+            : fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Heft/Gerettet")
+        var kurz = s
+        while kurz.deletingPathExtension().lastPathComponent.utf8.count > 180 { kurz = kurz.deletingLastPathComponent().appendingPathComponent(String(kurz.deletingPathExtension().lastPathComponent.dropLast()) + ".md") }
+        var fehler: Error?
+        var ziele = [kurz.deletingLastPathComponent(), Tresor.wurzel, gerettet].map { konfliktDatei($0.appendingPathComponent(kurz.lastPathComponent)) }
+        if !neu, let k = konfliktZiel { ziele.insert(k, at: 0) }
+        for z in ziele {
+            if z.deletingLastPathComponent().path == gerettet.path { try? fm.createDirectory(at: gerettet, withIntermediateDirectories: true) }
+            do { try Sichern.schreibe(aufPlatte, nach: z) } catch let e { fehler = e; continue }
+            konfliktZiel = z
+            let o = z.deletingLastPathComponent().path, n = z.deletingPathExtension().lastPathComponent
+            let ort = o == s.deletingLastPathComponent().path ? T("daneben", "next to it") : "in " + (o as NSString).abbreviatingWithTildeInPath
+            rettung = grund + " " + T("Deine Fassung liegt als „\(n)“ \(ort).", "Your version is saved as “\(n)” \(ort).")
+            meldung = rettung
+            return true
+        }
+        meldung = T("Sichern fehlgeschlagen: ", "Saving failed: ") + (fehler?.localizedDescription ?? "")
+        return false
     }
 
     /// Prüft Änderungsdatum (und beim Sichern immer den Inhalt) der offenen Datei. true = es wurde etwas behandelt.
@@ -144,21 +173,27 @@ final class Heft: ObservableObject {
         guard let s = seite, !verwaist else { return false }
         guard FileManager.default.fileExists(atPath: s.path) else {
             verwaist = true
-            meldung = T("„\(s.deletingPathExtension().lastPathComponent)“ wurde gelöscht oder umbenannt. Heft legt sie nicht neu an.", "“\(s.deletingPathExtension().lastPathComponent)” was deleted or renamed. Heft will not recreate it.")
-            if ungesichert { konfliktSichern(neu: true) }
+            let weg = T("„\(s.deletingPathExtension().lastPathComponent)“ wurde gelöscht oder umbenannt. Heft legt sie nicht neu an.", "“\(s.deletingPathExtension().lastPathComponent)” was deleted or renamed. Heft will not recreate it.")
+            meldung = weg
+            if ungesichert, konfliktSichern(neu: true, grund: weg) { ungesichert = false }
             return true
         }
         let d = datum(s)
         if !voll, d == stand?.datum { return false }
         guard let daten = try? Data(contentsOf: s) else { return false }
         if daten == stand?.daten { stand = (d, daten); return false }
-        guard let fremd = String(data: daten, encoding: .utf8) else { return false }
+        guard let fremd = String(data: daten, encoding: .utf8) else {
+            // nicht lesbar: die fremde Datei bleibt, die eigene Fassung geht daneben. `stand` bleibt alt, damit nie darüber gesichert wird
+            guard ungesichert else { return false }
+            if konfliktSichern(neu: false, grund: T("Die Datei wurde außerhalb geändert und ist kein UTF-8 mehr.", "The file was changed outside Heft and is no longer UTF-8.")) { ungesichert = false }
+            return true
+        }
         if ungesichert {
-            konfliktSichern(neu: true)
-            meldung = T("Die Datei wurde außerhalb geändert. Deine Fassung liegt als „\(konfliktZiel!.deletingPathExtension().lastPathComponent)“ daneben.", "The file was changed outside Heft. Your version is saved next to it as “\(konfliktZiel!.deletingPathExtension().lastPathComponent)”.")
+            // Rettung gescheitert: eigenen Text behalten, die fremde Fassung nicht laden und nicht überschreiben
+            guard konfliktSichern(neu: true, grund: T("Die Datei wurde außerhalb geändert.", "The file was changed outside Heft.")) else { return true }
             konfliktZiel = nil
         } else { meldung = nil }
-        text = fremd; stand = (d, daten); ungesichert = false; sichernTimer?.invalidate()
+        (text, crlf) = Sichern.lf(fremd); stand = (d, daten); ungesichert = false; sichernTimer?.invalidate()
         ladeBehalten = true; versatzAb = 0; versatz = 0; ladeId += 1
         eigenschaftenLesen(); vorschauPlanen(sofort: true)
         return true
@@ -180,13 +215,15 @@ final class Heft: ObservableObject {
 
     /// Ändert nur die geänderte Stelle über den Textspeicher, damit Undo (⌘Z) das Datum zurücknimmt.
     func kopfAendern(_ neu: String) {
-        let alt = text
+        let alt = text, neu = Sichern.lf(neu).text
         guard neu != alt else { return }
         let a = Array(alt.utf16), n = Array(neu.utf16)
         var p = 0
         while p < min(a.count, n.count), a[p] == n[p] { p += 1 }
+        if p > 0, UTF16.isLeadSurrogate(a[p - 1]) { p -= 1 }   // nie mitten in einem Emoji schneiden
         var e = 0
         while e < min(a.count, n.count) - p, a[a.count - 1 - e] == n[n.count - 1 - e] { e += 1 }
+        if e > 0, UTF16.isTrailSurrogate(a[a.count - e]) { e -= 1 }
         let r = NSRange(location: p, length: a.count - p - e), ersatz = String(decoding: n[p..<(n.count - e)], as: UTF16.self)
         guard let tv = NSApp.windows.lazy.compactMap({ self.textansicht($0.contentView) }).first, tv.string == alt, tv.shouldChangeText(in: r, replacementString: ersatz) else {
             // ohne Editor: Text setzen und Editor neu laden (ohne Undo)
@@ -198,21 +235,36 @@ final class Heft: ObservableObject {
         tv.didChangeText()
     }
 
+    /// Getippter, noch nicht übernommener Titel. Er gilt der offenen Seite und wird vor jedem Wechsel angewendet.
+    var titelEntwurf: String?
+
+    /// Liefert die Meldung des Umbenennens, sonst nil.
+    @discardableResult
+    func titelUebernehmen() -> String? {
+        guard let n = titelEntwurf else { return nil }
+        titelEntwurf = nil; meldung = nil
+        umbenennen(n)
+        return meldung
+    }
+
     /// Titel geändert: benennt die Datei um. `/` und `:` sowie vorhandene Namen werden abgelehnt. Gibt den gültigen Namen zurück (zum Zurücksetzen des Feldes).
     @discardableResult
     func umbenennen(_ roh: String) -> String {
+        titelEntwurf = nil
         guard let s = seite, !verwaist else { return roh }
         let alt = s.deletingPathExtension().lastPathComponent
         let n = roh.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !n.isEmpty, n != alt else { return alt }
-        guard !n.contains("/"), !n.contains(":"), !n.hasPrefix(".") else { meldung = T("Im Titel sind „/“ und „:“ nicht erlaubt, und er darf nicht mit „.“ beginnen.", "“/” and “:” are not allowed in the title, and it must not start with “.”."); return alt }
-        sichern()
+        guard sichern() else { return alt }
         let ziel = s.deletingLastPathComponent().appendingPathComponent(n + ".md")
-        let nurSchreibweise = ziel.path.lowercased() == s.path.lowercased()   // Mac-Dateisystem: "notiz" und "Notiz" sind dieselbe Datei
-        guard nurSchreibweise || !FileManager.default.fileExists(atPath: ziel.path) else { meldung = T("„\(n)“ gibt es schon.", "“\(n)” already exists."); return alt }
+        switch Tresor.pruefeName(n, endung: ".md", in: s.deletingLastPathComponent(), ausser: s.lastPathComponent) {   // ausser: nur die Schreibweise ändern geht
+        case .leer, .zeichen: meldung = T("Im Titel sind / : [ ] | nicht erlaubt, und er darf nicht mit „.“ beginnen.", "/ : [ ] | are not allowed in the title, and it must not start with “.”."); return alt
+        case .vorhanden: meldung = T("„\(n)“ gibt es schon.", "“\(n)” already exists."); return alt
+        case nil: break
+        }
         let altRel = Verweise.rel(s)
         do { try FileManager.default.moveItem(at: s, to: ziel) } catch { meldung = error.localizedDescription; return alt }
-        seite = ziel; auswahl = ziel; meldung = nil
+        seite = ziel; meldung = rettung
         let z = verweiseNachziehen(von: altRel, auf: n)
         neuLesen()
         if z > 0 { meldung = T("\(z) Verweis\(z == 1 ? "" : "e") auf „\(n)“ angepasst.", "Updated \(z) link\(z == 1 ? "" : "s") to “\(n)”.") }
@@ -229,11 +281,15 @@ final class Heft: ObservableObject {
         for case let u as URL in e where u.pathExtension.lowercased() == "md" {
             guard let t = try? String(contentsOf: u, encoding: .utf8), t.contains("[[") else { continue }
             let ns = t as NSString
-            var out = t, n = 0
+            var out = t, n = 0, code: [[Int]]?
             for m in muster.matches(in: t, range: NSRange(location: 0, length: ns.length)).reversed() {
                 let ziel = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
                 var zf = Verweise.falte(ziel); if zf.hasSuffix(".md") { zf.removeLast(3) }
                 guard altF == zf || altF.hasSuffix("/" + zf) else { continue }
+                // Verweise in Code sind Beispiele. Ohne Antwort des Kerns die Datei lieber nicht anfassen
+                if code == nil { code = Kern.rufe(["code", u.path])["bereiche"] as? [[Int]] }
+                guard let c = code else { break }
+                if c.contains(where: { m.range.location >= $0[0] && m.range.location < $0[1] }) { continue }
                 let ordner = ziel.contains("/") ? String(ziel[...ziel.lastIndex(of: "/")!]) : ""
                 out = (out as NSString).replacingCharacters(in: m.range(at: 1), with: ordner + neu); n += 1
             }
@@ -245,62 +301,83 @@ final class Heft: ObservableObject {
         return zahl
     }
 
-    /// Neuen Ordner im Ordner der Auswahl anlegen, Name per Dialog.
-    func neuerOrdner() {
-        let a = NSAlert(); a.messageText = T("Neuer Ordner", "New Folder"); a.addButton(withTitle: T("Anlegen", "Create")); a.addButton(withTitle: T("Abbrechen", "Cancel"))
+    /// Neuer Ordner, Name per Dialog. Ohne Angabe: in der Übersicht ein neues Fach, im Fach ein Ordner darin.
+    func neuerOrdner(in rel: String? = nil) {
+        let wo = rel ?? fachOffen ?? ""
+        let a = NSAlert(); a.messageText = wo.isEmpty ? T("Neues Fach", "New Subject") : T("Neuer Ordner", "New Folder"); a.addButton(withTitle: T("Anlegen", "Create")); a.addButton(withTitle: T("Abbrechen", "Cancel"))
+        a.informativeText = "In " + ([Tresor.wurzel.lastPathComponent] + (wo.isEmpty ? [] : [wo])).joined(separator: "/")
         let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24)); f.placeholderString = T("Name", "Name"); a.accessoryView = f
         a.window.initialFirstResponder = f
         guard a.runModal() == .alertFirstButtonReturn else { return }
-        let n = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !n.isEmpty, !n.contains("/"), !n.contains(":"), !n.hasPrefix(".") else { meldung = T("Ungültiger Ordnername.", "Invalid folder name."); return }
-        let u = ordnerDerAuswahl.appendingPathComponent(n, isDirectory: true)
-        guard !FileManager.default.fileExists(atPath: u.path) else { meldung = T("„\(n)“ gibt es schon.", "“\(n)” already exists."); return }
-        do { try FileManager.default.createDirectory(at: u, withIntermediateDirectories: false) } catch { meldung = error.localizedDescription; return }
-        aufgeklappt.insert(ordnerDerAuswahl.path); aufgeklappt.insert(u.path); auswahl = u; meldung = nil
-        neuLesen()
+        ordnerAnlegen(f.stringValue, in: wo)
     }
 
-    var ordnerDerAuswahl: URL {
-        guard let a = auswahl else { return Tresor.wurzel }
-        return (try? a.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true ? a : a.deletingLastPathComponent()
+    @discardableResult
+    func ordnerAnlegen(_ roh: String, in wo: String) -> Bool {
+        let n = roh.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch Tresor.pruefeName(n, in: ordnerURL(wo)) {
+        case .leer, .zeichen: meldung = T("Ungültiger Ordnername.", "Invalid folder name."); return false
+        case .vorhanden: meldung = T("„\(n)“ gibt es schon.", "“\(n)” already exists."); return false
+        case nil: break
+        }
+        do { try FileManager.default.createDirectory(at: ordnerURL(wo).appendingPathComponent(n, isDirectory: true), withIntermediateDirectories: false) } catch { meldung = error.localizedDescription; return false }
+        meldung = nil
+        neuLesen()
+        ziel = wo.isEmpty ? n : wo + "/" + n; zeige(ziel)
+        return true
     }
 
     // MARK: Auswahl
 
     func waehle(_ k: Knoten) {
-        if k.ordner {
-            auswahl = k.url
-            if aufgeklappt.contains(k.id) { aufgeklappt.remove(k.id) } else { aufgeklappt.insert(k.id) }
-        } else { oeffne(k.url) }
+        guard k.ordner else { oeffne(k.url); return }
+        let rel = Self.rel(k.url)
+        if !rel.contains("/") { oeffneFach(rel) }
+        else if aufgeklappt.contains(rel) { aufgeklappt.remove(rel) } else { aufgeklappt.insert(rel) }
     }
 
     func oeffne(_ url: URL) {
-        sichern()
-        if url.pathExtension.lowercased() != "md" { code = url; auswahl = url; meldung = nil; return }
+        var url = url
+        let war = seite?.path, hinweis = titelUebernehmen()
+        if url.path == war, let s = seite { url = s }   // die offene Seite selbst wurde gerade umbenannt
+        guard sichern() else { return }
+        if url.pathExtension.lowercased() != "md" { code = url; folge(url); meldung = rettung ?? hinweis; return }
         code = nil
-        guard let daten = try? Data(contentsOf: url), let t = String(data: daten, encoding: .utf8) else { meldung = T("„\(url.lastPathComponent)“ lässt sich nicht lesen.", "“\(url.lastPathComponent)” cannot be read."); return }
-        meldung = nil
-        let reihe = flach(baum).map { $0.url.resolvingSymlinksInPath() }
+        guard let daten = try? Data(contentsOf: url), let t = String(data: daten, encoding: .utf8) else { meldung = rettung ?? T("„\(url.lastPathComponent)“ lässt sich nicht lesen.", "“\(url.lastPathComponent)” cannot be read."); return }
+        meldung = rettung ?? hinweis
+        let reihe = Self.seitenFolge(baum).map { $0.url.resolvingSymlinksInPath() }
         if let a = seite.flatMap({ reihe.firstIndex(of: $0.resolvingSymlinksInPath()) }), let b = reihe.firstIndex(of: url.resolvingSymlinksInPath()) { richtung = b < a ? -1 : 1 } else { richtung = 1 }
-        seite = url; auswahl = url; text = t; ladeBehalten = false; ladeId += 1; ungesichert = false
+        folge(url)
+        seite = url; (text, crlf) = Sichern.lf(t); ladeBehalten = false; ladeId += 1; ungesichert = false
         verwaist = false; konfliktZiel = nil; stand = (datum(url), daten)
         eigenschaftenLesen()
         vorschauPlanen(sofort: true)
     }
 
+    /// Ziel und offenes Fach folgen dem, was geöffnet wird.
+    private func folge(_ url: URL) {
+        let ordner = Self.rel(url.deletingLastPathComponent()), f = Self.fach(ordner)
+        ziel = f
+        if fachOffen != nil { fachOffen = f }
+        zeige(ordner)
+    }
+
     /// Seite, Skript oder Ordner in den Papierkorb (im Finder "Zurücklegen"). Vorher sichern, damit der Papierkorb die letzte Fassung hat.
     @discardableResult
-    func loeschen(_ k: Knoten) -> URL? {
-        sichern()
-        let drin = { (u: URL?) in u.map { $0.path == k.url.path || $0.path.hasPrefix(k.url.path + "/") } ?? false }
+    func loeschen(_ k: Knoten) -> URL? { loeschen(k.url) }
+
+    @discardableResult
+    func loeschen(_ url: URL) -> URL? {
+        guard sichern() else { return nil }
+        let name = url.pathExtension.lowercased() == "md" ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
+        let drin = { (u: URL?) in u.map { $0.path == url.path || $0.path.hasPrefix(url.path + "/") } ?? false }
         var weg: NSURL?
-        do { try FileManager.default.trashItem(at: k.url, resultingItemURL: &weg) } catch { meldung = T("Löschen fehlgeschlagen: ", "Delete failed: ") + error.localizedDescription; return nil }
+        do { try FileManager.default.trashItem(at: url, resultingItemURL: &weg) } catch { meldung = T("Löschen fehlgeschlagen: ", "Delete failed: ") + error.localizedDescription; return nil }
         if drin(seite) || drin(code) {
             sichernTimer?.invalidate(); vorschauTimer?.invalidate(); lauf += 1; laedt = false
-            seite = nil; code = nil; text = ""; ungesichert = false; vorschau = Vorschau(); ladeId += 1
+            seite = nil; code = nil; text = ""; ungesichert = false; titelEntwurf = nil; vorschau = Vorschau(); ladeId += 1
         }
-        if drin(auswahl) { auswahl = nil }
-        meldung = T("„\(k.name)“ liegt im Papierkorb.", "“\(k.name)” is in the Trash.")
+        meldung = T("„\(name)“ liegt im Papierkorb.", "“\(name)” is in the Trash.")
         neuLesen()
         return weg as URL?
     }
@@ -312,43 +389,39 @@ final class Heft: ObservableObject {
         p.directoryURL = Tresor.wurzel; p.prompt = T("Als Heft-Ordner nehmen", "Use as Heft Folder")
         p.message = T("Welcher Ordner soll in Heft erscheinen? Notizen und Skripte darin werden angezeigt.", "Which folder should appear in Heft? Notes and scripts inside it are shown.")
         guard p.runModal() == .OK, let u = p.url else { return }
-        sichern()
+        titelUebernehmen()
+        guard sichern() else { return }
         UserDefaults.standard.set(u.path, forKey: "wurzel")
         sichernTimer?.invalidate(); vorschauTimer?.invalidate(); lauf += 1; laedt = false   // laufende Vorschau des alten Ordners verwerfen
-        seite = nil; code = nil; auswahl = nil; text = ""; ungesichert = false; meldung = nil; modus = .schreiben; vorschau = Vorschau()
+        seite = nil; code = nil; text = ""; ungesichert = false; meldung = rettung; modus = .schreiben; vorschau = Vorschau()
+        fachOffen = nil; ziel = ""; aufgeklappt = []; blattTitel = nil
         neuLesen()
-        aufgeklappt = Set(baum.filter(\.ordner).map(\.id))
         beobachter = Beobachter(Tresor.wurzel) { [weak self] in self?.neuLesenHinten() }
         ladeId += 1
     }
 
-    /// ⌥⌘↑/↓: vorige/nächste Seite in der sichtbaren Reihenfolge der Seitenleiste (zugeklappte Ordner übersprungen).
-    private func flach(_ ks: [Knoten]) -> [Knoten] { ks.flatMap { $0.ordner ? (aufgeklappt.contains($0.id) ? flach($0.kinder) : []) : [$0] } }
-
+    /// ⌥⌘↑/↓: vorige/nächste Seite im Fach der offenen Seite, in der Reihenfolge der Leiste (auch aus zugeklappten Projekten).
     func blaettere(_ d: Int) {
-        let l = flach(baum)
+        let offen = code ?? seite   // bei offenem Skript bleibt `seite` auf der letzten Seite stehen
+        let f = offen.map { fach(von: $0) } ?? fachOffen ?? Self.fach(ziel)
+        let l = Self.seitenFolge(f.isEmpty ? baum.filter { !$0.ordner } : kinder(f) ?? [])
         guard !l.isEmpty else { return }
-        let jetzt = (code ?? seite)?.resolvingSymlinksInPath()   // bei offenem Skript bleibt `seite` auf der letzten Seite stehen
+        let jetzt = offen?.resolvingSymlinksInPath()
         let i = l.firstIndex { $0.url.resolvingSymlinksInPath() == jetzt }
-        let ziel = i.map { max(0, min(l.count - 1, $0 + d)) } ?? (d > 0 ? 0 : l.count - 1)
-        if ziel != i { oeffne(l[ziel].url) }
+        let neu = i.map { max(0, min(l.count - 1, $0 + d)) } ?? (d > 0 ? 0 : l.count - 1)
+        if neu != i { oeffne(l[neu].url) }
     }
 
-    func neueSeite() {
-        if let url = neueDatei() { oeffne(url) }
-    }
-
-    /// Legt "Unbenannt.md" (oder "Unbenannt 2.md" ...) im gewählten Ordner an, ohne sie zu öffnen.
-    private func neueDatei(_ inhalt: String = "") -> URL? {
-        let fm = FileManager.default
-        let ordner = ordnerDerAuswahl
-        var url = ordner.appendingPathComponent("Unbenannt.md")
-        var n = 2
-        while fm.fileExists(atPath: url.path) { url = ordner.appendingPathComponent("Unbenannt \(n).md"); n += 1 }
-        do { try Data(inhalt.utf8).write(to: url) } catch { meldung = error.localizedDescription; return nil }
-        aufgeklappt.insert(ordner.path)
-        neuLesen()
-        return url
+    /// Netz für Text ohne offene Seite: "Unbenannt.md" (oder "Unbenannt 2.md" ...) im sichtbaren Ziel.
+    private func neueDatei(_ inhalt: String) -> URL? {
+        let ordner = ordnerURL(ziel)
+        var n = 1
+        while true {
+            let url = ordner.appendingPathComponent(n == 1 ? "Unbenannt.md" : "Unbenannt \(n).md")
+            do { try Data(inhalt.utf8).write(to: url, options: .withoutOverwriting); neuLesen(); return url }
+            catch let e as CocoaError where e.code == .fileWriteFileExists { n += 1 }
+            catch { meldung = error.localizedDescription; return nil }
+        }
     }
 
     /// Word-Datei als Vorlage: neuer Ordner mit ihrem Namen, ihre Formatierung als formatvorlage.toml, darin eine leere Seite.
@@ -363,11 +436,11 @@ final class Heft: ObservableObject {
         let r = await Task.detached { Kern.rufe(["vorlage-docx", von, nach]) }.value
         guard r["ok"] as? Bool == true else { try? fm.removeItem(at: ordner); meldung = r["error"] as? String ?? T("Word-Datei nicht lesbar.", "Word file cannot be read."); return }
         let seite = ordner.appendingPathComponent("Unbenannt.md")
-        do { try Data().write(to: seite) } catch { meldung = error.localizedDescription; return }
+        do { try Data().write(to: seite, options: .withoutOverwriting) } catch { meldung = error.localizedDescription; return }
         meldung = nil
-        aufgeklappt.insert(ordner.path)
         neuLesen()
         oeffne(seite)
+        fachOffen = ordner.lastPathComponent
     }
 
     // MARK: Text und Sichern
@@ -377,7 +450,7 @@ final class Heft: ObservableObject {
         // Editor nicht neu laden (kein oeffne), damit Cursor und Text bleiben, wo sie sind.
         if seite == nil, code == nil, !neu.isEmpty {
             guard let url = neueDatei(neu) else { return }
-            seite = url; auswahl = url; verwaist = false; konfliktZiel = nil; stand = (datum(url), Data(neu.utf8)); eigenschaftenLesen()
+            seite = url; crlf = false; verwaist = false; konfliktZiel = nil; stand = (datum(url), Data(neu.utf8)); eigenschaftenLesen()
         }
         text = neu
         // @Published meldet auch gleiche Werte: ohne Vergleich baute jede Taste die ganze Oberfläche neu auf
@@ -390,13 +463,24 @@ final class Heft: ObservableObject {
         Git.planeAuto(self)
     }
 
-    func sichern() {
+    /// true = der Text liegt sicher auf der Platte (in der Seite oder als Rettungsdatei, siehe `rettung`).
+    /// Bei false nie die Seite wechseln.
+    @discardableResult
+    func sichern() -> Bool {
         sichernTimer?.invalidate()
-        guard ungesichert, let s = seite else { return }
-        if pruefeExtern(voll: true) { return }
-        if verwaist { konfliktSichern(neu: false); return }
-        do { try Sichern.schreibe(text, nach: s); ungesichert = false; if meldung != nil { meldung = nil }; stand = (datum(s), Data(text.utf8)) }
-        catch { meldung = T("Sichern fehlgeschlagen: ", "Saving failed: ") + error.localizedDescription }
+        rettung = nil
+        guard ungesichert, let s = seite else { return true }
+        if pruefeExtern(voll: true) { return !ungesichert }
+        if verwaist {
+            guard konfliktSichern(neu: false, grund: T("Die Seite gibt es nicht mehr.", "The page no longer exists.")) else { return false }
+            ungesichert = false; return true
+        }
+        let inhalt = aufPlatte
+        do { try Sichern.schreibe(inhalt, nach: s) }
+        // ungesichert bleibt: der nächste Versuch schreibt wieder zuerst die Seite selbst
+        catch { return konfliktSichern(neu: false, grund: T("Die Seite ließ sich nicht sichern.", "The page could not be saved.")) }
+        ungesichert = false; konfliktZiel = nil; if meldung != nil { meldung = nil }; stand = (datum(s), Data(inhalt.utf8))
+        return true
     }
 
     // MARK: Vorschau und PDF

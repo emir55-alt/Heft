@@ -1,5 +1,6 @@
 // Verweise `[[Seite]]`, `[[Ordner/Seite]]`, `[[Seite|Text]]` (Obsidian-kompatibel): Parser und Auflösung für CLI, PDF und Graph.
-use pulldown_cmark::{Event, Options, Parser, Tag};
+use pulldown_cmark::{Event, Parser, Tag};
+use unicode_normalization::UnicodeNormalization;
 use std::ops::Range;
 
 #[derive(Debug, PartialEq, Clone)]
@@ -19,9 +20,15 @@ fn eins(s: &str) -> Option<(usize, &str, Option<&str>)> {
 
 /// Byte-Bereiche, in denen keine Verweise gelten: Code (Zaun und inline) und Kopf.
 fn gesperrt(md: &str) -> Vec<Range<usize>> {
-    let o = Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
-    Parser::new_ext(md, o).into_offset_iter().filter_map(|(e, r)| match e {
-        Event::Start(Tag::CodeBlock(_) | Tag::MetadataBlock(_)) | Event::Code(_) => Some(r),
+    let kopf = crate::md::kopf(md).map(|k| 0..k.1);
+    kopf.into_iter().chain(code(md)).collect()
+}
+
+/// Byte-Bereiche von Code: Zäune (auch im Zitat), eingerückte Blöcke, Backticks. Der Kopf zählt nicht dazu.
+pub fn code(md: &str) -> Vec<Range<usize>> {
+    let t = crate::md::ohne_kopf(md);
+    Parser::new(&t).into_offset_iter().filter_map(|(e, r)| match e {
+        Event::Start(Tag::CodeBlock(_)) | Event::Code(_) => Some(r),
         _ => None,
     }).collect()
 }
@@ -63,7 +70,7 @@ pub fn ersetze(s: &str) -> String {
 
 /// Groß/klein und Umlaute egal (für Namen und Suche).
 pub fn falte(s: &str) -> String {
-    s.chars().flat_map(|c| {
+    s.nfc().flat_map(|c| {   // zerlegte Umlaute (Dateinamen, Kopiertes) zählen wie zusammengesetzte
         let k: &str = match c {
             'ä' | 'Ä' | 'à' | 'á' | 'â' | 'ã' | 'å' | 'À' | 'Á' | 'Â' => "a",
             'ö' | 'Ö' | 'ò' | 'ó' | 'ô' | 'õ' | 'Ò' | 'Ó' | 'Ô' => "o",
@@ -132,5 +139,19 @@ mod tests {
         assert_eq!(loese("Ordner/tief", "", &s), Some(2));
         assert_eq!(loese("apfel", "", &s), Some(3));
         assert_eq!(loese("nix", "", &s), None);
+    }
+
+    #[test]
+    fn zerlegte_umlaute() {
+        let (nfc, nfd) = ("\u{c4}rger", "A\u{308}rger");
+        assert_eq!(falte(nfc), falte(nfd));
+        assert_eq!(loese(nfc, "", &[nfd.to_string()]), Some(0));
+        assert_eq!(loese(nfd, "", &[nfc.to_string()]), Some(0));
+    }
+
+    #[test]
+    fn code_ohne_kopf() {
+        let md = "---\nx: \"[[A]]\"\n---\n`[[A]]` [[A]]\n";
+        assert_eq!(code(md), vec![19..26]);
     }
 }

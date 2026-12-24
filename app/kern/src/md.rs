@@ -32,16 +32,75 @@ fn indent_rest(s: &str) -> String {
     s.trim_end().lines().enumerate().map(|(i, l)| if i == 0 { l.to_string() } else { format!("  {l}") }).collect::<Vec<_>>().join("\n")
 }
 
+/// YAML-Kopf: (Zeilen dazwischen, Länge samt Abschlusszeile). Sonst ist `---` eine Trennlinie:
+/// keine Leerzeile nach dem ersten `---`, und nur `schluessel: wert`, Listen, Einrückungen, Kommentare.
+/// Gleiche Regel in quelle/Eigenschaften.swift (Kopf.bereich).
+pub fn kopf(md: &str) -> Option<(&str, usize)> {
+    let mut zeilen = md.split_inclusive('\n');
+    let erste = zeilen.next()?;
+    if erste.trim_end_matches(['\n', '\r']) != "---" { return None; }
+    let (mut pos, mut schluessel, mut inhalt) = (erste.len(), false, false);
+    for l in zeilen {
+        let t = l.trim_end_matches(['\n', '\r']);
+        if t == "---" { return (schluessel || !inhalt).then(|| (&md[erste.len()..pos], pos + l.len())); }
+        let k = t.trim_start();
+        if k.is_empty() { if pos == erste.len() { return None; } }
+        else if t.starts_with([' ', '\t']) || k == "-" || k.starts_with("- ") { if !schluessel { return None; } }
+        else if t.match_indices(':').any(|(i, _)| i > 0 && matches!(t[i + 1..].chars().next(), None | Some(' ' | '\t'))) && !t.starts_with('#') { schluessel = true; }
+        else if !t.starts_with('#') { return None; }
+        inhalt |= !k.is_empty();
+        pos += l.len();
+    }
+    None
+}
+
+/// Der Kopf wird zu Leerzeichen (Byte- und Zeilenpositionen bleiben): so braucht kein Parser die Metadaten-Option,
+/// die auch Text zwischen zwei Trennlinien verschlucken würde.
+pub fn ohne_kopf(md: &str) -> String {
+    let e = kopf(md).map_or(0, |k| k.1);
+    let mut o: String = md[..e].chars().map(|c| if c == '\n' || c == '\r' { c.to_string() } else { " ".repeat(c.len_utf8()) }).collect();
+    o.push_str(&md[e..]);
+    o
+}
+
+/// Hat eine Zeile mehr Zellen als die Kopfzeile, verwirft GFM den Rest: Kopf- und Trennzeile auffüllen.
+/// Zweiter Wert: eingefügte Stücke (Position im neuen Text, Länge).
+pub fn breite_tabellen(md: &str) -> (String, Vec<(usize, usize)>) {
+    fn zellen(l: &str) -> usize {
+        let t = l.trim_start_matches(|c: char| c == '>' || c.is_whitespace()).trim_end();
+        let t = t.strip_prefix('|').unwrap_or(t);
+        let t = if t.ends_with('|') && !t.ends_with("\\|") { &t[..t.len() - 1] } else { t };
+        t.matches('|').count() - t.matches("\\|").count() + 1
+    }
+    let mut ein: Vec<(usize, String)> = vec![];
+    for (e, r) in Parser::new_ext(md, Options::ENABLE_TABLES).into_offset_iter() {
+        let Event::Start(Tag::Table(a)) = e else { continue };
+        let zeilen: Vec<&str> = md[r.clone()].split_inclusive('\n').collect();
+        let mehr = zeilen.iter().enumerate().filter(|z| z.0 != 1).map(|z| zellen(z.1)).max().unwrap_or(0).saturating_sub(a.len());
+        if mehr == 0 || zeilen.len() < 2 { continue; }
+        let mut pos = r.start;
+        for (i, l) in zeilen.iter().take(2).enumerate() {
+            let t = l.trim_end();
+            let (rand, zelle) = if i == 0 { (" |", "  |") } else { ("|", "---|") };
+            ein.push((pos + t.len(), format!("{}{}", if t.ends_with('|') { "" } else { rand }, zelle.repeat(mehr))));
+            pos += l.len();
+        }
+    }
+    let mut o = md.to_string();
+    let (mut neu, mut versatz) = (vec![], 0);
+    for (p, s) in &ein { neu.push((p + versatz, s.len())); versatz += s.len(); }
+    for (p, s) in ein.iter().rev() { o.insert_str(*p, s); }
+    (o, neu)
+}
+
 /// `titel:` aus dem YAML-Kopf (`---` ... `---`), sonst None.
 pub fn titel(md: &str) -> Option<String> {
-    let r = md.strip_prefix("---\n")?;
-    let end = r.find("\n---")?;
-    r[..end].lines().find_map(|l| l.strip_prefix("titel:")).map(|v| v.trim().trim_matches(|c| c == '"' || c == '\'').to_string()).filter(|v| !v.is_empty())
+    kopf(md)?.0.lines().find_map(|l| l.strip_prefix("titel:")).map(|v| v.trim().trim_matches(|c| c == '"' || c == '\'').to_string()).filter(|v| !v.is_empty())
 }
 
 /// Beginnt der Inhalt nach dem Kopf mit einer `# `-Überschrift? Dann setzt der Kern keinen eigenen Titel davor.
 pub fn beginnt_mit_h1(md: &str) -> bool {
-    let rest = match md.strip_prefix("---\n").and_then(|r| r.find("\n---").map(|i| &r[i + 4..])) { Some(r) => r, None => md };
+    let rest = &md[kopf(md).map_or(0, |k| k.1)..];
     rest.trim_start().starts_with("# ")
 }
 
@@ -115,7 +174,9 @@ fn callout(body: &str) -> Option<String> {
 
 /// Mit `marken`: vor jedem Block der obersten Ebene steht ein unsichtbares `<bN>`; Rückgabe sind die Byte-Bereiche der Blöcke.
 pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(usize, usize)>) {
-    let opts = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS | Options::ENABLE_MATH;
+    let opts = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_MATH;
+    let (md, eingefuegt) = breite_tabellen(&ohne_kopf(md));
+    let md = md.as_str();
     let mut st: Vec<String> = vec![String::new()];
     let mut lists: Vec<bool> = vec![]; // true = nummeriert
     let mut zitat = 0usize; // Tiefe verschachtelter Zitate
@@ -129,7 +190,6 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
     let mut code: Option<String> = None;
     let mut lang = String::new();
     let mut after_call = false;
-    let mut meta = false;
     let mut dests: Vec<String> = vec![];
     let mut blocks: Vec<(usize, usize)> = vec![];
     let mut depth = 0usize;
@@ -140,7 +200,7 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
     for (ev, rng) in TextMergeWithOffset::new(Parser::new_ext(md, opts).into_offset_iter()) {
         let mut call = false;
         let mut ende = false;
-        if !meta && !matches!(ev, Event::Start(Tag::MetadataBlock(_))) {
+        {
             let mut neu = false;
             match &ev {
                 Event::Start(_) => { neu = depth == 0; depth += 1; }
@@ -155,9 +215,6 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
         }
         match &ev { Event::Start(Tag::BlockQuote(_)) => zitat += 1, Event::End(TagEnd::BlockQuote(_)) => zitat -= 1, _ => {} }
         match ev {
-            Event::Start(Tag::MetadataBlock(_)) => meta = true,
-            Event::End(TagEnd::MetadataBlock(_)) => meta = false,
-            _ if meta => {}
             Event::Start(t) => match t {
                 Tag::CodeBlock(k) => {
                     lang = match k { CodeBlockKind::Fenced(l) => l.split_whitespace().next().unwrap_or("").to_string(), _ => String::new() };
@@ -291,7 +348,9 @@ pub fn to_typst_marken(md: &str, marken: bool, ordner: &Path) -> (String, Vec<(u
     }
     let _ = in_head;
     if marken { st[0].push_str(&format!("#metadata(none) <b{}>\n", blocks.len())); }
-    (st.pop().unwrap(), blocks)
+    // Blockgrenzen zurück auf den Text ohne aufgefüllte Tabellenzellen
+    let zurueck = |p: usize| p - eingefuegt.iter().map(|&(q, l)| p.saturating_sub(q).min(l)).sum::<usize>();
+    (st.pop().unwrap(), blocks.into_iter().map(|(a, b)| (zurueck(a), zurueck(b))).collect())
 }
 
 thread_local! { pub static MATHE_AN: std::cell::Cell<bool> = const { std::cell::Cell::new(true) }; }
@@ -414,5 +473,28 @@ mod tests {
         assert_eq!(diagramm_hash("graph TD\n  A-->B").len(), 16);
         println!("HASH {}", diagramm_hash("graph TD\n  A-->B"));
         let _ = std::fs::remove_dir_all(&w);
+    }
+
+    #[test]
+    fn trennlinie_ist_kein_kopf() {
+        for md in ["---\n\nWichtiger Absatz\n\n---\n\nRest\n", "---\nWichtiger Absatz\n\nAuch wichtig\n---\nDanach\n"] {
+            let t = to_typst(md);
+            assert!(t.contains("Wichtiger Absatz"), "{t}");
+        }
+        for md in ["---\nfach: x\n---\nText\n", "---\r\ntitel: x\r\n---\r\nText\r\n", "---\n# Kommentar\ntags:\n  - geheim\n---\nText\n"] {
+            let t = to_typst(md);
+            assert!(t.contains("Text") && !t.contains("fach") && !t.contains("titel") && !t.contains("geheim"), "{t}");
+        }
+        assert_eq!(titel("---\r\ntitel: x\r\n---\r\n").as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn tabelle_verliert_keine_zelle() {
+        for md in ["| K |\n| --- |\n| a | ZUVIEL |\n", "> | K |\n> | --- |\n> | a | ZUVIEL |\n", "K | Z\n--- | ---\na | b | ZUVIEL\n"] {
+            let t = to_typst(md);
+            assert!(t.contains("ZUVIEL"), "{t}");
+        }
+        let (_, b) = to_typst_marken("| K |\n| --- |\n| a | ZUVIEL |\n\nEnde\n", true, std::path::Path::new(""));
+        assert_eq!(b, [(0, 29), (30, 35)]);
     }
 }

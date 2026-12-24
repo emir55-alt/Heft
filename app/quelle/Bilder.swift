@@ -207,7 +207,7 @@ extension Textansicht {
         guard let seite = modell?.seite else { NSSound.beep(); return [] }
         let fm = FileManager.default
         let ordner = seite.deletingLastPathComponent().appendingPathComponent("bilder")
-        let name = seite.deletingPathExtension().lastPathComponent.replacingOccurrences(of: " ", with: "-")
+        let name = seite.deletingPathExtension().lastPathComponent.components(separatedBy: CharacterSet(charactersIn: " ()[]|#")).joined(separator: "-")   // sonst bricht der Markdown-Link
         do { try fm.createDirectory(at: ordner, withIntermediateDirectories: true) } catch { NSSound.beep(); return [] }
         var zeilen: [String] = []
         for q in quellen {

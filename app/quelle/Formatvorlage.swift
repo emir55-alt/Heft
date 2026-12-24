@@ -1,6 +1,6 @@
 // Formatvorlage-Panel (Chip "Vorlage"): liest und schreibt die formatvorlage.toml, die für die Seite gilt.
 // Schreiben ersetzt nur die betroffenen Zeilen (Kommentare, unbekannte Schlüssel bleiben), Safe-save über Sichern.
-// shortcut: einfacher Zeilen-Parser (`[abschnitt]`, `schluessel = wert # kommentar`), keine mehrzeiligen Werte.
+// shortcut: einfacher Zeilen-Parser (`[abschnitt]`, `schluessel = wert # kommentar`, `abschnitt.schluessel = wert`), keine mehrzeiligen Werte.
 import SwiftUI
 import AppKit
 
@@ -52,12 +52,17 @@ enum Formatvorlage {
         for z in t.components(separatedBy: "\n") {
             let s = z.trimmingCharacters(in: .whitespaces)
             if s.hasPrefix("["), let e = s.firstIndex(of: "]") { cur = String(s[s.index(after: s.startIndex)..<e]); continue }
-            guard cur == sek, let (k, a, b) = teile(z), k == key else { continue }
+            guard let (k, a, b) = teile(z), trifft(cur, k, sek, key) else { continue }
             let v = String(z[a..<b])
             guard v.count >= 2, v.hasPrefix("\""), v.hasSuffix("\"") else { return v }
             return String(v.dropFirst().dropLast()).replacingOccurrences(of: "\\\"", with: "\"").replacingOccurrences(of: "\\\\", with: "\\")
         }
         return nil
+    }
+
+    /// `key` unter `[sek]` oder ganz oben als `sek.key`.
+    private static func trifft(_ cur: String, _ k: String, _ sek: String, _ key: String) -> Bool {
+        cur == sek ? k == key : cur.isEmpty && k.replacingOccurrences(of: " ", with: "") == "\(sek).\(key)"
     }
 
     /// Schlüssel und Bereich des Wertes (ohne Kommentar) einer `key = wert`-Zeile.
@@ -72,13 +77,13 @@ enum Formatvorlage {
             while b < z.endIndex, z[b] != "\"" { b = z.index(after: z[b] == "\\" && z.index(after: b) < z.endIndex ? z.index(after: b) : b) }
             if b < z.endIndex { b = z.index(after: b) }
         } else {
-            while b < z.endIndex, z[b] != " ", z[b] != "#", z[b] != "\t" { b = z.index(after: b) }
+            while b < z.endIndex, z[b] != " ", z[b] != "#", z[b] != "\t", z[b] != "\r" { b = z.index(after: b) }
         }
         return (key, a, b)
     }
 
     private static func zahl(_ s: String?, cm: Bool) -> Double? {
-        guard let s, let n = Double(s.prefix { "0123456789.".contains($0) }) else { return nil }
+        guard let s, let n = Double(s.prefix { "-0123456789.".contains($0) }) else { return nil }
         if s.hasSuffix("pt") { return cm ? n / 28.3465 : n }
         if s.hasSuffix("mm") { return cm ? n / 10 : n * 2.83465 }
         return cm ? n : n * 28.3465
@@ -114,14 +119,16 @@ enum Formatvorlage {
     /// Ersetzt den Wert von `key` im Abschnitt `sek`, Rest der Zeile (Kommentar) bleibt. Fehlt die Zeile, wird sie angelegt.
     static func setze(_ t: String, _ sek: String, _ key: String, _ literal: String) -> String {
         var zeilen = t.components(separatedBy: "\n")
-        var cur = "", kopf: Int?
+        var cur = "", kopf: Int?, punkt: Int?
         for (i, z) in zeilen.enumerated() {
             let s = z.trimmingCharacters(in: .whitespaces)
             if s.hasPrefix("["), let e = s.firstIndex(of: "]") { cur = String(s[s.index(after: s.startIndex)..<e]); if cur == sek { kopf = i }; continue }
-            if cur == sek, let (k, a, b) = teile(z), k == key {
-                zeilen[i] = String(z[z.startIndex..<a]) + literal + String(z[b...]); return zeilen.joined(separator: "\n")
-            }
+            guard let (k, a, b) = teile(z) else { continue }
+            if trifft(cur, k, sek, key) { zeilen[i] = String(z[z.startIndex..<a]) + literal + String(z[b...]); return zeilen.joined(separator: "\n") }
+            if cur.isEmpty, k.hasPrefix(sek + ".") { punkt = i }
         }
+        // Mit `sek.x` angelegte Abschnitte verträgt TOML nicht noch einmal als `[sek]`
+        if let p = punkt { zeilen.insert("\(sek).\(key) = \(literal)", at: p + 1); return zeilen.joined(separator: "\n") }
         if let k = kopf { zeilen.insert("\(key) = \(literal)", at: k + 1); return zeilen.joined(separator: "\n") }
         return t + (t.hasSuffix("\n") || t.isEmpty ? "" : "\n") + "\n[\(sek)]\n\(key) = \(literal)\n"
     }
@@ -136,9 +143,17 @@ enum Formatvorlage {
         return t.last!.isNumber ? t + "pt" : t
     }
 
+    /// Geänderte Zahlen auf das begrenzen, was auf ein Blatt passt.
+    static func begrenze(_ n: VorlageWerte, vorher a: VorlageWerte) -> VorlageWerte {
+        var r = n
+        for (k, b) in [(\VorlageWerte.groesse, 4.0...72), (\.zeilenabstand, 0.5...5), (\.einzug, 0...5), (\.oben, 0...9), (\.unten, 0...9), (\.links, 0...9), (\.rechts, 0...9)] as [(WritableKeyPath<VorlageWerte, Double>, ClosedRange<Double>)]
+        where n[keyPath: k] != a[keyPath: k] { r[keyPath: k] = min(max(n[keyPath: k], b.lowerBound), b.upperBound) }
+        return r
+    }
+
     /// Nur geänderte Felder in den Text schreiben.
-    static func aendere(_ t: String, auf n: VorlageWerte) -> String {
-        let a = lese(t)
+    static func aendere(_ t: String, auf neu: VorlageWerte) -> String {
+        let a = lese(t), n = begrenze(neu, vorher: a)
         var r = t
         func f(_ geaendert: Bool, _ s: String, _ k: String, _ lit: @autoclosure () -> String) { if geaendert { r = setze(r, s, k, lit()) } }
         f(a.schrift != n.schrift, "text", "schrift", str(n.schrift))
@@ -169,6 +184,9 @@ enum Formatvorlage {
         if let t = try? String(contentsOf: ziel, encoding: .utf8) { alt = t }
         else if let s = standardText { alt = s }
         else { throw Fehler(text: T("Standardvorlage fehlt im Programm.", "Default template is missing from the app.")) }
+        // `seite = { … }` kann der Zeilen-Parser nicht ändern: ein zweites [seite] machte die Datei ungültig
+        let obenDrin = alt.components(separatedBy: "\n").prefix { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("[") }.compactMap { teile($0)?.0 }
+        if ["seite", "text", "kopf"].contains(where: obenDrin.contains) { throw Fehler(text: T("Die formatvorlage.toml nutzt { … }, das kann nur von Hand geändert werden.", "The formatvorlage.toml uses { … }, which can only be edited by hand.")) }
         try Sichern.schreibe(aendere(alt, auf: w), nach: ziel)
         return ziel
     }
@@ -251,7 +269,9 @@ struct FormatvorlagePanel: View {
         .padding(16).frame(width: 320)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16)).tiefe(RoundedRectangle(cornerRadius: 16))
         .foregroundColor(Farbe.t(0.86)).aufquellen()
-        .onChange(of: w) { _, n in
+        .onChange(of: w) { a, n in
+            let g = Formatvorlage.begrenze(n, vorher: a)
+            if g != n { w = g; return }   // löst onChange noch einmal aus
             do { try Formatvorlage.anwende(n, m); fehler = nil } catch { fehlerZahl += 1; fehler = T("Speichern fehlgeschlagen: ", "Saving failed: ") + "\((error as? Formatvorlage.Fehler)?.text ?? error.localizedDescription)" }
         }
     }

@@ -24,11 +24,16 @@ enum TestlaufTempo {
             if i % 8 == 0 { s += "![x](bilder/bild.png)\n\n" }
         }
         tv.window?.makeFirstResponder(tv)
-        tv.string = s
-        a.heft.textGeaendert(tv.string)
+        let lang = Tresor.wurzel.appendingPathComponent("Lang.md")   // über die App öffnen: direkt gesetzter Text kostet je Taste ein Mehrfaches
+        try? s.write(to: lang, atomically: true, encoding: .utf8)
+        a.heft.neuLesen(); a.heft.oeffne(lang)
+        guard await t.bis(5, { tv.string == s }) else { print("FEHLER lange Seite nicht geladen"); exit(1) }
         await t.warte(0.5)
         print("Zeilen:", s.split(separator: "\n", omittingEmptySubsequences: false).count)
         tv.setSelectedRange(NSRange(location: (s as NSString).length / 2, length: 0))
+        // Wie beim Schreiben: Cursor im Bild, Luft zwischen den Tasten. Sonst läuft rueckeNach() bei jeder Taste mit und verfälscht den Wert
+        tv.scrollRangeToVisible(tv.selectedRange()); await t.warte(0.5)
+        var gerueckt = 0
         var ms: [Double] = []
         Zeit.summe = [:]
         for _ in 0..<50 {
@@ -37,10 +42,19 @@ enum TestlaufTempo {
             tv.insertText("x", replacementRange: tv.selectedRange())
             tv.undoManager?.endUndoGrouping()
             ms.append(Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6)
+            if tv.leben.nachruecker != nil { gerueckt += 1 }
+            await t.warte(0.03)
         }
         ms.sort()
         for (k, v) in Zeit.summe.sorted(by: { $0.key < $1.key }) { print(String(format: "  %@: %.1f ms je Taste", k, v / 50)) }
-        print(String(format: "tempo: Median %.1f ms, Max %.1f ms", ms[25], ms[49]))
+        print(String(format: "tempo: Median %.1f ms, Max %.1f ms", ms[25], ms[49]), "davon \(gerueckt) mit Nachrücken")
+        var wege: [Double] = []
+        for i in 0..<40 {
+            let t0 = DispatchTime.now().uptimeNanoseconds
+            tv.setSelectedRange(NSRange(location: (s as NSString).length / 2 + i * 60, length: 0))
+            wege.append(Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6)
+        }
+        wege.sort(); print(String(format: "Cursor in andere Zeile: Median %.1f ms, Max %.1f ms", wege[20], wege[39]))
         var an: [Double] = []
         for _ in 0..<10 { let t0 = DispatchTime.now().uptimeNanoseconds; _ = Hervorhebung.anwenden(tv.textStorage!, auswahl: tv.selectedRange()); an.append(Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6) }
         an.sort(); print(String(format: "davon nur Hervorhebung.anwenden: Median %.1f ms", an[5]))
@@ -93,6 +107,17 @@ enum TestlaufTempo {
             }
         }
         print(fehler == 0 ? "Vergleich Teil/voll: 200 Änderungen OK, davon \(Hervorhebung.teilErfolge) nur Teil-Gestaltung" : "FEHLER Vergleich")
-        exit(fehler == 0 ? 0 : 1)
+        // Nur Cursor/Auswahl gewandert: muss ebenfalls dasselbe ergeben wie volles Gestalten
+        var wandern = 0
+        for i in 0..<300 {
+            let n = (tv.string as NSString).length
+            let ort = i % 2 == 0 ? rnd(n + 1) : min(n, NSMaxRange((tv.string as NSString).paragraphRange(for: NSRange(location: tv.selectedRange().location, length: 0))))
+            tv.setSelectedRange(NSRange(location: ort, length: i % 5 == 0 ? min(rnd(200), n - ort) : 0))
+            let kopie = NSTextStorage(string: tv.string)
+            let gv = Hervorhebung.anwenden(kopie, auswahl: tv.selectedRange())
+            if beschr(gv) != beschr(tv.gestaltung) || "\(gv.tabellen)\(gv.linien)" != "\(tv.gestaltung.tabellen)\(tv.gestaltung.linien)" || gv.hinweise.map({ "\($0.ganz)" }) != tv.gestaltung.hinweise.map({ "\($0.ganz)" }) || !tv.textStorage!.isEqual(to: kopie) { print("FEHLER Auswahl Schritt \(i) bei \(tv.selectedRange())"); wandern += 1; break }
+        }
+        if wandern == 0 { print("Vergleich Auswahl/voll: 300 Bewegungen OK") }
+        exit(fehler + wandern == 0 ? 0 : 1)
     }
 }

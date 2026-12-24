@@ -42,11 +42,26 @@ pub fn wurzel() -> PathBuf {
     std::env::var_os("HEFT_ROOT").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Heft"))
 }
 
+/// Was in der Datei fehlt, kommt aus der Standardvorlage.
+fn lies(t: &str) -> Result<Vorlage, toml::de::Error> {
+    fn lege(auf: &mut toml::Table, neu: toml::Table) {
+        for (k, n) in neu {
+            match (auf.get_mut(&k), n) { (Some(toml::Value::Table(a)), toml::Value::Table(n)) => lege(a, n), (_, n) => { auf.insert(k, n); } }
+        }
+    }
+    let mut a: toml::Table = toml::from_str(STANDARD)?;
+    lege(&mut a, toml::from_str(t)?);
+    let mut v: Vorlage = toml::Value::Table(a).try_into()?;
+    let n = v.ueberschrift.groessen.len();
+    v.ueberschrift.groessen.extend(standard().ueberschrift.groessen.into_iter().skip(n));
+    Ok(v)
+}
+
 pub fn lade(md_ordner: &Path) -> Result<Vorlage, String> {
     match finde(md_ordner, &wurzel()) {
         Some(f) => {
             let t = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
-            toml::from_str(&t).map_err(|e| format!("Formatvorlage {} ist fehlerhaft: {e}", f.display()))
+            lies(&t).map_err(|e| format!("Formatvorlage {} ist fehlerhaft: {e}", f.display()))
         }
         None => Ok(standard()),
     }
@@ -71,7 +86,7 @@ r#"#let size = {sz}
   margin: (top: {mo}, right: {mr}, bottom: {mu}, left: {ml}),
   header-ascent: {mo} - {ka} - {zh} * size,
   footer-descent: {mu} - {fa} - {zh} * size,
-  header: block(width: {kt}, align(right, {kopf})),
+  header: context block(width: calc.min(({kt}).to-absolute(), (21cm - {ml} - 1cm).to-absolute()), align(right, {kopf})),
   footer: context align({fuss}, counter(page).display("1")))
 #set text(font: ({font}, "Carlito", "Helvetica Neue", "Arial"), size: size, lang: "{lang}", region: "{reg}", hyphenate: {hy})
 #set par(leading: pitch - cap, spacing: {spacing}, justify: {just}, first-line-indent: {ein})
@@ -138,6 +153,15 @@ mod tests {
     #[test]
     fn standard_ist_gueltig() {
         assert_eq!(standard().text.groesse, "12pt");
+    }
+
+    #[test]
+    fn unvollstaendige_vorlage_wird_ergaenzt() {
+        assert_eq!(lies("").unwrap().seite.rand_links, "2.5cm");
+        let v = lies("seite.rand_oben = \"3cm\"\n[ueberschrift]\ngroessen = [\"20pt\"]\n[tabelle]\nzeilenabstand = 2\n").unwrap();
+        assert_eq!((v.seite.rand_oben.as_str(), v.seite.rand_unten.as_str(), v.tabelle.zeilenabstand), ("3cm", "2.5cm", 2.0));
+        assert_eq!(v.ueberschrift.groessen, ["20pt", "12pt"]);
+        assert!(lies("[seite\n").is_err() && lies("[seite]\nrand_oben = 3\n").is_err());
     }
 
     #[test]

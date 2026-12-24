@@ -29,7 +29,7 @@ cat > "$A/Info.plist" <<P
 <key>CFBundleIconFile</key><string>Heft</string>
 <key>CFBundleExecutable</key><string>heft</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>CFBundleShortVersionString</key><string>0.2</string>
 <key>CFBundleDevelopmentRegion</key><string>de</string>
 <key>CFBundleLocalizations</key><array><string>de</string></array>
 <key>LSMinimumSystemVersion</key><string>26.0</string>

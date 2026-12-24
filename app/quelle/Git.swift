@@ -30,6 +30,7 @@ enum Git {
         p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
         p.arguments = extra + ["-c", "core.quotepath=off", "-C", dir.path] + args
         var env = ProcessInfo.processInfo.environment; env["GIT_TERMINAL_PROMPT"] = "0"; env["LC_ALL"] = "C"
+        env["GIT_LITERAL_PATHSPECS"] = "1"   // "Was?.md" und "A [1].md" sind Dateinamen, keine Muster
         p.environment = env
         p.standardOutput = o; p.standardError = o
         guard (try? p.run()) != nil else { return (-1, "") }
@@ -88,41 +89,78 @@ enum Git {
 
     // MARK: Sichern
 
-    /// Commit im Ordner (nur dessen Dateien werden vorgemerkt). Gibt die Meldung für den Nutzer zurück.
-    nonisolated static func sichere(_ wurzel: URL) -> String {
-        guard lauf(["add", "-A", "--", "."], in: wurzel).status == 0 else { return T("Git konnte die Dateien nicht vormerken.", "Git could not stage the files.") }
-        if lauf(["status", "--porcelain", "--", "."], in: wurzel).out.isEmpty { return T("Keine Änderungen zu sichern.", "No changes to save.") }
+    /// Warum gerade nicht gesichert werden darf: offener Merge/Rebase/Konflikt (Konfliktzeichen kämen in die Version) oder kein Branch (die Version wäre kaum wiederzufinden). nil = geht.
+    nonisolated static func sperre(_ wurzel: URL) -> String? {
+        let gd = URL(fileURLWithPath: lauf(["rev-parse", "--absolute-git-dir"], in: wurzel).out.trimmingCharacters(in: .newlines))
+        let offen = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"].contains { FileManager.default.fileExists(atPath: gd.appendingPathComponent($0).path) }
+        if offen || !lauf(["ls-files", "-u"], in: wurzel).out.isEmpty { return T("Nicht gesichert: In Git ist noch ein Merge, Rebase oder Konflikt offen.", "Not saved: a merge, rebase or conflict is still open in Git.") }
+        if lauf(["symbolic-ref", "-q", "HEAD"], in: wurzel).status != 0 { return T("Nicht gesichert: In Git ist ein alter Stand geöffnet, kein Branch.", "Not saved: Git has an old version checked out, not a branch.") }
+        return nil
+    }
+
+    /// Ordner mit eigenem Git unter `wurzel`: von ihnen merkt sich Git nur einen Verweis, nie den Inhalt.
+    nonisolated static func eigene(_ wurzel: URL) -> [String] {
+        lauf(["ls-files", "-s", "-z"], in: wurzel).out.split(separator: "\0").filter { $0.hasPrefix("160000 ") }.compactMap { $0.split(separator: "\t", maxSplits: 1).last.map { ($0 as Substring).split(separator: "/").last.map(String.init) ?? String($0) } }
+    }
+
+    /// Commit im Ordner (nur dessen Dateien werden vorgemerkt). `text` ist die Meldung; `ok` ist falsch, wenn etwas schiefging oder die offene Seite nicht dabei ist.
+    nonisolated static func sichere(_ wurzel: URL, offen: URL? = nil) -> (ok: Bool, text: String) {
+        if let s = sperre(wurzel) { return (false, s) }
+        let v = lauf(["add", "-A", "--", "."], in: wurzel)
+        guard v.status == 0 else { return (false, T("Nicht gesichert, Git konnte die Dateien nicht vormerken: ", "Not saved, Git could not stage the files: ") + (v.out.split(separator: "\n").first.map(String.init) ?? "")) }
+        let r = commit(wurzel)
+        func oben(_ d: URL) -> String { lauf(["rev-parse", "--show-toplevel"], in: d).out.trimmingCharacters(in: .newlines) }
+        if r.ok, let o = offen?.deletingLastPathComponent(), case let innen = oben(o), innen != oben(wurzel) {
+            let n = URL(fileURLWithPath: innen).lastPathComponent
+            return (false, T("Diese Seite ist nicht gesichert: „\(n)“ hat ein eigenes Git. Übriges: ", "This page is not saved: “\(n)” has its own Git. Everything else: ") + r.text)
+        }
+        let e = eigene(wurzel)
+        guard r.ok, !e.isEmpty else { return r }
+        let namen = e.prefix(3).joined(separator: ", ") + (e.count > 3 ? T(" und \(e.count - 3) weitere", " and \(e.count - 3) more") : "")
+        return (true, r.text + T(" Nicht dabei, weil eigenes Git: ", " Not included, they have their own Git: ") + namen + ".")
+    }
+
+    nonisolated private static func commit(_ wurzel: URL) -> (ok: Bool, text: String) {
+        // Offene Änderungen in Ordnern mit eigenem Git zählen nicht: der Commit hier könnte sie nicht aufnehmen und schlüge fehl
+        if lauf(["status", "--porcelain", "--ignore-submodules=dirty", "--", "."], in: wurzel).out.isEmpty { return (true, T("Keine Änderungen zu sichern.", "No changes to save.")) }
         var args: [String] = []
         if lauf(["config", "user.email"], in: wurzel).out.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { args = ["-c", "user.name=Heft", "-c", "user.email=heft@localhost"] }
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm"
-        let r = lauf(args + ["commit", "-q", "-m", "Heft: " + f.string(from: Date())], in: wurzel)
-        return r.status == 0 ? T("Version gesichert.", "Version saved.") : T("Version nicht gesichert: ", "Version not saved: ") + r.out.trimmingCharacters(in: .whitespacesAndNewlines)
+        let r = lauf(args + ["commit", "-q", "-m", "Heft: " + f.string(from: Date()), "--", "."], in: wurzel)   // "-- .": außerhalb Vorgemerktes bleibt vorgemerkt
+        return r.status == 0 ? (true, T("Version gesichert.", "Version saved.")) : (false, T("Version nicht gesichert: ", "Version not saved: ") + r.out.trimmingCharacters(in: .whitespacesAndNewlines))
     }
+
+    nonisolated static var fehlt: String { T("Git fehlt: Command Line Tools installieren (xcode-select --install).", "Git is missing: install the Command Line Tools (xcode-select --install).") }
 
     /// ⌘⇧S: erst Seite sichern, kein Repo = Rückfrage.
     static func versionSichern(_ h: Heft) {
         h.sichern()
-        guard verfuegbar else { h.meldung = T("Git fehlt: Command Line Tools installieren (xcode-select --install).", "Git is missing: install the Command Line Tools (xcode-select --install)."); return }
+        guard verfuegbar else { h.meldung = fehlt; return }
         let w = Tresor.wurzel
         if !istRepo(w) {
             guard frage(T("Git-Repo anlegen?", "Create a Git repository?"), T("Dieser Ordner ist noch kein Git-Repo. Heft legt eines an, damit Versionen möglich sind.", "This folder is not a Git repository yet. Heft creates one so versions are possible.")) else { return }
             guard lauf(["init", "-q"], in: w).status == 0 else { h.meldung = T("git init ist fehlgeschlagen.", "git init failed."); return }
         }
-        h.meldung = sichere(w)
+        h.meldung = sichere(w, offen: h.seite).text
     }
 
     // MARK: Automatisch
 
     private static var timer: Timer?
-    /// Nach jeder Änderung: 5 min Ruhe, dann Commit (nur in einem Repo, nur bei Änderungen).
+    /// Nach jeder Änderung: 5 min Ruhe, dann Commit (nur in einem Repo, nur bei Änderungen). Still nur, wenn alles gesichert ist.
     static func planeAuto(_ h: Heft) {
         timer?.invalidate(); timer = nil
         guard auto else { return }
         timer = Timer.scheduledTimer(withTimeInterval: autoSekunden, repeats: false) { [weak h] _ in MainActor.assumeIsolated {
             guard let h, auto else { return }
             h.sichern()
-            let w = Tresor.wurzel
-            Task.detached { if verfuegbar, istRepo(w) { _ = sichere(w) } }
+            let w = Tresor.wurzel, offen = h.seite
+            Task.detached {
+                let r = !verfuegbar ? (ok: false, text: fehlt)
+                    : !istRepo(w) ? (ok: false, text: T("Nicht automatisch gesichert: Der Ordner ist noch kein Git-Repo. ⌘⇧S legt eines an.", "Not saved automatically: the folder is not a Git repository yet. ⌘⇧S creates one."))
+                    : sichere(w, offen: offen)
+                if !r.ok { await MainActor.run { h.meldung = r.text } }
+            }
         } }
     }
 }

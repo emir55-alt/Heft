@@ -157,6 +157,12 @@ fn fuehre(a: &[&str]) -> Result<Value, Fehler> {
         ["seiten", md, ordner] => seiten(Path::new(md), Path::new(ordner), None),
         ["seiten", md, ordner, "--text", t] => seiten(Path::new(md), Path::new(ordner), Some(Path::new(t))),
         ["pdf", md, ziel] => pdf(Path::new(md), Path::new(ziel)),
+        ["code", md] => {   // Code-Bereiche in UTF-16, wie die Oberfläche sie zählt (Umbenennen lässt sie in Ruhe)
+            let t = std::fs::read_to_string(md).map_err(io)?;
+            let t = t.strip_prefix('\u{feff}').unwrap_or(&t);
+            let u = |i: usize| t[..i].encode_utf16().count();
+            Ok(json!({"ok": true, "bereiche": links::code(t).into_iter().map(|r| [u(r.start), u(r.end)]).collect::<Vec<_>>()}))
+        }
         ["vorlage-docx", docx, ziel] => {
             let v = docx::vorlage(&docx::lies(Path::new(docx)).map_err(|e| Fehler("docx", e))?).map_err(|e| Fehler("docx", e))?;
             let t = toml::to_string(&v).map_err(|e| Fehler("docx", e.to_string()))?;
@@ -174,7 +180,7 @@ fn fuehre(a: &[&str]) -> Result<Value, Fehler> {
         }
         // Dienst-Auftrag für die Graph-Ansicht: `md` trägt hier den Tresor-Pfad.
         ["graph", wurzel, _] => { let mut g = tresor::graph(&tresor::lade(Path::new(wurzel))); g["ok"] = true.into(); Ok(g) }
-        ["website", wurzel, ziel] => web::exportiere(Path::new(wurzel), Path::new(ziel)).map(|n| json!({"ok": true, "seiten": n, "ziel": ziel})).map_err(|e| Fehler("website", e)),
+        ["website", wurzel, ziel] => web::exportiere(Path::new(wurzel), Path::new(ziel)).map(|(n, fehlt)| json!({"ok": true, "seiten": n, "ziel": ziel, "fehlt": fehlt})).map_err(|e| Fehler("website", e)),
         _ => Err(Fehler("other", "Aufruf: heft-kern seiten <md> <png-ordner> [--text <datei>] | pdf <md> <ziel.pdf> | vorlage-docx <datei.docx> <formatvorlage.toml> | website <tresor> <ziel-ordner> | dienst".into())),
     }
 }

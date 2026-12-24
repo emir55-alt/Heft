@@ -1,0 +1,217 @@
+// HEFT_TEST=fehler: ein Fall je behobenem Fehler. Jede Zeile beginnt mit OK oder FEHLER.
+import AppKit
+
+enum TestlaufFehler {
+    static func versuche(_ a: App) async -> Bool {
+        guard ProcessInfo.processInfo.environment["HEFT_TEST"] == "fehler" else { return false }
+        let t = Testlauf(a), m = a.heft
+        let fm = FileManager.default
+        let w = Tresor.wurzel
+        await t.warte(1.0)
+
+        func pruefe(_ name: String, _ ok: Bool, _ ist: @autoclosure () -> String = "") { print(ok ? "OK \(name)" : "FEHLER \(name): \(ist())") }
+        func datei(_ p: String, _ s: String) -> URL {
+            let u = w.appendingPathComponent(p)
+            try! fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try! Data(s.utf8).write(to: u); return u
+        }
+        func lies(_ u: URL) -> String { (try? Data(contentsOf: u)).map { String(decoding: $0, as: UTF8.self) } ?? "<fehlt>" }
+        func rechte(_ u: URL, _ r: Int) { try? fm.setAttributes([.posixPermissions: r], ofItemAtPath: u.path) }
+        /// Alle Dateien in Tresor und Ausgabeordner, deren Text `marke` enthält
+        func mit(_ marke: String) -> [String] {
+            [w, t.out].flatMap { o in (fm.enumerator(atPath: o.path)?.allObjects as? [String] ?? []).compactMap { p -> String? in
+                let u = o.appendingPathComponent(p)
+                return (try? String(contentsOf: u, encoding: .utf8))?.contains(marke) == true ? u.path : nil } }
+        }
+        var tv: Textansicht { t.findeText(a.fenster.contentView!)! }
+        func oeffne(_ u: URL) async { m.neuLesen(); m.oeffne(u); await t.warte(0.5) }
+        func tippe(_ s: String, bei: Int? = nil) {
+            a.fenster.makeFirstResponder(tv)
+            tv.setSelectedRange(NSRange(location: bei ?? (tv.string as NSString).length, length: 0))
+            tv.insertText(s, replacementRange: tv.selectedRange())
+        }
+        let leer = datei("Leer.md", "leer\n")
+
+        // 1 Sichern scheitert
+        let s1 = datei("zu/A.md", "alt\n"), zu = s1.deletingLastPathComponent()
+        await oeffne(s1); tippe("UNIKAT-EINS\n"); rechte(zu, 0o555)
+        m.sichern(); m.sichern()
+        pruefe("1a Rettungsdatei genau einmal", mit("UNIKAT-EINS").count == 1, "\(mit("UNIKAT-EINS"))")
+        m.oeffne(leer); await t.warte(0.3)
+        pruefe("1a Wechsel geht weiter", tv.string == "leer\n", tv.string)
+        pruefe("1a Text gerettet", !mit("UNIKAT-EINS").isEmpty, "nirgends")
+        pruefe("1a Meldung nennt den Ort", m.meldung?.contains("Konflikt") == true, m.meldung ?? "nil")
+        rechte(zu, 0o755)
+
+        let s1b = datei("zu/B.md", "alt\n")
+        await oeffne(s1b); tippe("UNIKAT-ZWEI\n"); rechte(zu, 0o555); rechte(w, 0o555)
+        m.oeffne(leer); await t.warte(0.3)
+        rechte(w, 0o755); rechte(zu, 0o755)
+        pruefe("1b Rettung außerhalb des Tresors", mit("UNIKAT-ZWEI").contains { $0.contains("/Gerettet/") }, "\(mit("UNIKAT-ZWEI"))")
+
+        let s1c = datei("zu/C.md", "alt\n")
+        let gerettet = t.out.appendingPathComponent("Gerettet")
+        try? fm.removeItem(at: gerettet); try! Data().write(to: gerettet)   // Datei statt Ordner: auch die letzte Stufe scheitert
+        await oeffne(s1c); tippe("UNIKAT-DREI\n"); rechte(zu, 0o555); rechte(w, 0o555)
+        m.oeffne(leer); await t.warte(0.3)
+        pruefe("1c bleibt auf der Seite", m.seite?.lastPathComponent == "C.md" && tv.string.contains("UNIKAT-DREI"), "\(m.seite?.lastPathComponent ?? "nil") \(tv.string)")
+        pruefe("1c Beenden abgebrochen", a.applicationShouldTerminate(NSApp) == .terminateCancel)
+        rechte(w, 0o755); rechte(zu, 0o755); try? fm.removeItem(at: gerettet)
+        m.sichern()
+        pruefe("1c danach normal gesichert", lies(s1c).contains("UNIKAT-DREI"), lies(s1c))
+
+        let s1d = datei("zu/D.md", "alt\n")
+        await oeffne(s1d); tippe("UNIKAT-VIER\n"); try! Data("fremd\n".utf8).write(to: s1d); rechte(zu, 0o555)
+        m.sichern(); await t.warte(0.3)
+        rechte(zu, 0o755)
+        pruefe("1d Konflikt + gesperrter Ordner: Text bleibt", !mit("UNIKAT-VIER").isEmpty && lies(s1d) == "fremd\n", "\(mit("UNIKAT-VIER")) \(lies(s1d).debugDescription)")
+
+        // 2 Symlink
+        let echt = datei("s2/ziel/Echt.md", "alt\n")
+        let link = w.appendingPathComponent("s2/Link.md")
+        try! fm.createSymbolicLink(at: link, withDestinationURL: echt)
+        await oeffne(link); tippe("neu\n"); m.sichern()
+        pruefe("2 Symlink bleibt, Ziel neu", (try? fm.destinationOfSymbolicLink(atPath: link.path)) != nil && lies(echt) == "alt\nneu\n", "\(lies(echt).debugDescription) \(m.meldung ?? "")")
+
+        // 3 Nicht UTF-8 von außen
+        let s3 = datei("s3/A.md", "alt\n")
+        let fremd = "fremd Grüße\n".data(using: .isoLatin1)!
+        await oeffne(s3); tippe("UNIKAT-LATIN\n"); try! fremd.write(to: s3)
+        m.sichern()
+        pruefe("3 fremde Datei unangetastet", (try? Data(contentsOf: s3)) == fremd, lies(s3).debugDescription)
+        pruefe("3 eigene Fassung daneben", mit("UNIKAT-LATIN").contains { $0.contains("Konflikt") }, "\(mit("UNIKAT-LATIN"))")
+        pruefe("3 Meldung", m.meldung?.contains("UTF-8") == true, m.meldung ?? "nil")
+        tippe("NACHHER\n"); m.sichern()
+        pruefe("3 auch später nicht überschrieben", (try? Data(contentsOf: s3)) == fremd && mit("NACHHER").count == 1, "\(mit("NACHHER"))")
+
+        // 4 Emoji über kopfAendern
+        let s4 = datei("s4/A.md", "Stimmung 😀 gut\n")
+        await oeffne(s4); m.kopfAendern("Stimmung 😁 gut\n"); await t.warte(0.2); m.sichern()
+        pruefe("4 Emoji bleibt ganz", lies(s4) == "Stimmung 😁 gut\n", lies(s4).debugDescription)
+
+        // 5 Titel tippen, dann weg
+        func felder(_ v: NSView) -> [NSTextField] { (v as? NSTextField).map { [$0] } ?? v.subviews.flatMap(felder) }
+        func titel(_ alt: String, _ neu: String) async {
+            guard let f = felder(a.fenster.contentView!).first(where: { $0.stringValue == alt && $0.isEditable }) else { print("FEHLER 5 kein Titelfeld \(alt)"); return }
+            a.fenster.makeFirstResponder(f); await t.warte(0.3)
+            if let ed = f.currentEditor() as? NSTextView { ed.selectAll(nil); ed.insertText(neu, replacementRange: ed.selectedRange()) }
+            await t.warte(0.3)
+        }
+        func wege(_ weg: String, _ los: (URL) async -> Void) async {
+            let e = datei("\(weg)/Erste.md", "eins\n"), z = datei("\(weg)/Zweite.md", "zwei\n")
+            await oeffne(e); await titel("Erste", "Getippt"); await los(z); await t.warte(0.8)
+            let o = e.deletingLastPathComponent()
+            pruefe("5 \(weg): Erste umbenannt, Zweite bleibt", lies(o.appendingPathComponent("Getippt.md")) == "eins\n" && lies(z) == "zwei\n" && !fm.fileExists(atPath: e.path), "\((try? fm.contentsOfDirectory(atPath: o.path).sorted()) ?? [])")
+        }
+        await wege("blaettern") { _ in m.blaettere(1) }
+        await wege("leiste") { z in m.oeffne(z) }
+        await wege("suche") { _ in
+            Suche.zeige(a); await t.warte(0.6); Suche.setze("Zweite"); await t.warte(0.6)
+            if let i = Suche.funde.firstIndex(where: { $0.url.path.hasSuffix("suche/Zweite.md") }) { Suche.wahl = i }
+            await Suche.bestaetige()
+        }
+        await wege("beenden") { _ in _ = a.applicationShouldTerminate(NSApp) }
+
+        // 6 Menüs
+        func menuefall(_ name: String, _ anfang: String, _ eingabe: String, pfeil: Bool = false, _ soll: (Bool, String) -> Bool) async {
+            let u = datei("sl/\(name).md", anfang)
+            await oeffne(u)
+            let ort = (anfang as NSString).range(of: "§")
+            a.fenster.makeFirstResponder(tv); tv.setSelectedRange(ort); tv.insertText("", replacementRange: tv.selectedRange())
+            for c in eingabe { tv.insertText(String(c), replacementRange: tv.selectedRange()) }
+            await t.warte(0.2)
+            let offen = Slash.offen
+            if pfeil { _ = Slash.taste(125) }
+            if !Slash.taste(36) { tv.insertNewline(nil) }
+            await t.warte(0.3)
+            pruefe("6 \(name)", soll(offen, tv.string), "offen \(offen), Text \(tv.string.debugDescription)")
+            Slash.schliesse()
+        }
+        _ = datei("Geheimseite.md", "g\n")
+        await menuefall("zaun-slash", "```sh\n§\n```\n", "cd /") { !$0 && $1 == "```sh\ncd /\n\n```\n" }
+        await menuefall("zaun-klammer", "```sh\n§\n```\n", "if [[") { !$0 && $1 == "```sh\nif [[\n\n```\n" }
+        await menuefall("backtick", "a `§` b\n", "x /") { !$0 && $1 == "a `x /\n` b\n" }
+        await menuefall("leer-slash", "§\n", "Pfad ist /") { $0 && $1 == "Pfad ist /\n\n" }
+        await menuefall("leer-klammer", "§\n", "siehe [[") { $0 && $1 == "siehe [[\n\n" }
+        await menuefall("pfeil", "§\n", "/", pfeil: true) { $0 && $1.hasPrefix("# ") }
+        await menuefall("filter", "§\n", "/Zitat") { $0 && $1.hasPrefix("> ") }
+
+        // 7 NFC-Verweis auf NFD-Datei (Kern: Rust-Test in links.rs)
+        _ = datei("q/" + "Ärger".decomposedStringWithCanonicalMapping + ".md", "x\n")
+        m.neuLesen(); await t.warte(0.3)
+        pruefe("7 Editor findet die Seite", Verweise.loese("Ärger".precomposedStringWithCanonicalMapping) != nil)
+
+        // 8 Kopf oder Trennlinie
+        for (i, k) in ["---\n\nWichtiger Absatz\n\n---\n\nRest\n", "---\nWichtig\n\nAuch wichtig\n---\nDanach\n", "---\n# Titel\n---\n"].enumerated() {
+            pruefe("8 kein Kopf \(i)", Kopf.bereich(k as NSString) == nil)
+        }
+        for (i, k) in ["---\nfach: POS\n---\n", "---\n# Kommentar\ntags:\n  - a\n- b\n\nx: |\n  mehr\n---\nText\n", "---\n---\nText\n"].enumerated() {
+            pruefe("8 Kopf \(i)", Kopf.bereich(k as NSString) != nil)
+        }
+
+        // 9 / 10 CRLF
+        let s9 = datei("s9/A.md", "---\r\nfach: POS\r\n---\r\n# Titel\r\n")
+        await oeffne(s9); m.setzeAbgabe(Kopf.datum.date(from: "2027-01-15")!); await t.warte(0.2); m.sichern()
+        pruefe("9 CRLF-Kopf ergänzt", lies(s9) == "---\r\nfach: POS\r\nabgabe: 2027-01-15\r\n---\r\n# Titel\r\n", lies(s9).debugDescription)
+        let s10 = datei("s10/A.md", "| K | Z |\r\n| --- | --- |\r\n| a | b |\r\n\r\n- punkt\r\n")
+        await oeffne(s10); await t.warte(0.5)
+        pruefe("10 keine Phantomspalte", tv.tabellenAnsichten.first?.felder.first?.count == 2, "\(tv.tabellenAnsichten.first?.felder.first?.count ?? -1) Spalten")
+        if let ta = tv.tabellenAnsichten.first {
+            ta.fokus(1, 1); await t.warte(0.2)
+            if let ed = a.fenster.firstResponder as? NSTextView, ed !== tv { ed.selectAll(nil); ed.insertText("neu", replacementRange: ed.selectedRange()) }
+            await t.warte(0.3)
+        }
+        a.fenster.makeFirstResponder(tv)
+        tv.setSelectedRange(NSRange(location: NSMaxRange((tv.string as NSString).range(of: "punkt")), length: 0)); tv.zeilenende(weich: false); tippe("zwei", bei: tv.selectedRange().location)
+        m.sichern()
+        pruefe("10 Zeilenenden bleiben CRLF", lies(s10) == "| K | Z |\r\n| --- | --- |\r\n| a | neu |\r\n\r\n- punkt\r\n- zwei\r\n", lies(s10).debugDescription)
+        let s10b = datei("s10/B.md", "a\r\nb\nc\r\n")
+        await oeffne(s10b); tippe("d"); m.sichern()
+        pruefe("10 gemischte Datei unverändert gelassen", lies(s10b) == "a\r\nb\nc\r\nd", lies(s10b).debugDescription)
+
+        // 11 Umbenennen lässt Code in Ruhe
+        let z11 = datei("s11/Zielseite.md", "z\n")
+        let code = "`[[Zielseite]]` und ``a ` [[Zielseite]]``\n\n```\n[[Zielseite]]\n```\n\n~~~~\n~~~\n[[Zielseite]]\n~~~~\n\n> ```\n> [[Zielseite]]\n> ```\n"
+        let q11 = datei("s11/Quelle.md", "Link [[Zielseite]]\n\n" + code + "\nEnde [[Zielseite|hier]]\n")
+        await oeffne(z11); m.umbenennen("Neuziel")
+        pruefe("11 Code bleibt", lies(q11) == "Link [[Neuziel]]\n\n" + code + "\nEnde [[Neuziel|hier]]\n", lies(q11).debugDescription)
+
+        // 12 Zeichen, die Verweise brechen
+        let z12 = datei("s12/Alt.md", "z\n")
+        await oeffne(z12)
+        for n in ["a[1", "a]1", "a|b"] { pruefe("12 abgelehnt \(n)", m.umbenennen(n) == "Alt" && fm.fileExists(atPath: z12.path), m.meldung ?? "") }
+        pruefe("12 Blatt", Tresor.pruefeName("x [y]", in: w) == .zeichen)
+        pruefe("12 # bleibt erlaubt", Tresor.pruefeName("C#", in: w) == nil)
+
+        // 14 Bildnamen
+        let b14 = datei("s14/Foto (1) [a] #x.md", "b\n")
+        await oeffne(b14)
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let z14 = tv.bildEinfuegen([.png(rep.representation(using: .png, properties: [:])!)]).first ?? ""
+        let pfad = String(z14.dropFirst("![|voll](".count).dropLast())
+        pruefe("14 Bildname ohne Sonderzeichen", !pfad.isEmpty && !pfad.contains { " ()[]|#".contains($0) } && fm.fileExists(atPath: b14.deletingLastPathComponent().appendingPathComponent(pfad).path), z14)
+
+        // 15 Suche auf der offenen Seite
+        let s15 = datei("s15/Suchseite.md", "erste Zeile\n\nhier Nadelwort hier\n\nNadelwort zwei\n")
+        await oeffne(s15)
+        func suche() async {
+            Suche.zeige(a); await t.warte(0.6); Suche.setze("Nadelwort"); await t.warte(0.6)
+            if let i = Suche.funde.firstIndex(where: { $0.url.path.hasSuffix("Suchseite.md") }) { Suche.wahl = i }
+            await Suche.bestaetige(); await t.warte(0.6)
+        }
+        func gewaehlt() -> String { "\(tv.selectedRange()) \((tv.string as NSString).substring(with: tv.selectedRange()))" }
+        await suche()
+        pruefe("15 springt auf der offenen Seite", tv.selectedRange() == (tv.string as NSString).range(of: "Nadelwort"), gewaehlt())
+        tippe("davor neu\n", bei: 0)
+        await suche()
+        pruefe("15 mit ungesichertem Text richtig", tv.selectedRange() == (tv.string as NSString).range(of: "Nadelwort"), gewaehlt())
+        let c15 = datei("s15c/Crlfseite.md", "a\r\nb\r\nc\r\nStecknadel\r\n")
+        await oeffne(leer)
+        m.neuLesen(); Suche.zeige(a); await t.warte(0.6); Suche.setze("Stecknadel"); await t.warte(0.6)
+        await Suche.bestaetige(); await t.warte(0.6)
+        pruefe("15 CRLF-Datei: richtige Stelle", m.seite?.lastPathComponent == c15.lastPathComponent && (tv.string as NSString).substring(with: tv.selectedRange()) == "Stecknadel", gewaehlt())
+
+        print("FERTIG")
+        exit(0)
+    }
+}

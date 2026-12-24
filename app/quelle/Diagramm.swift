@@ -14,7 +14,7 @@ enum Diagramm {
     /// Code aller ```mermaid-Blöcke des Textes.
     static func bloecke(_ text: String) -> [String] {
         var r: [String] = [], aktuell: [String]? = nil
-        for z in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        for z in text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false) {
             if aktuell != nil {
                 if z.hasPrefix("```") { r.append(aktuell!.joined(separator: "\n")); aktuell = nil } else { aktuell!.append(String(z)) }
             } else if z.hasPrefix("```"), z.dropFirst(3).trimmingCharacters(in: .whitespaces).split(separator: " ").first == "mermaid" { aktuell = [] }
@@ -58,7 +58,7 @@ enum Diagramm {
 
     /// SVG für einen Mermaid-Code oder nil (Syntaxfehler, Skript fehlt, Zeitüberschreitung).
     static func rendere(_ code: String) async -> String? {
-        guard let js = quelle else { return nil }
+        guard code.utf16.count <= 50_000, let js = quelle else { return nil }   // darüber zeichnet Mermaid statt des Diagramms ein rotes Fehlerbild
         if web == nil {
             let c = WKWebViewConfiguration(); c.websiteDataStore = .nonPersistent()
             let w = WKWebView(frame: NSRect(x: 0, y: 0, width: 900, height: 700), configuration: c)
