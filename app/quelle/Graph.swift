@@ -7,6 +7,7 @@ final class GraphModell: ObservableObject {
     struct Knoten { var id: String, titel: String, ordner: String, grad: Int, x = 0.0, y = 0.0, vx = 0.0, vy = 0.0, licht = 1.0, ziel = 1.0, grau = 1.0, fix = false, zx = 0.0, zy = 0.0, arm = 0 }
     @Published private(set) var tick = 0
     @Published private(set) var laedt = false   // Skelett bis die Daten da sind (mind. 250 ms)
+    @Published var verdeckt = false                // Fenster nicht zu sehen: kein Neuzeichnen
     private(set) var knoten: [Knoten] = []
     private(set) var kanten: [(Int, Int)] = []
     private(set) var nachGrad: [Int] = []       // meistverbundene zuerst: bekommen als Erste ihren Namen
@@ -24,6 +25,41 @@ final class GraphModell: ObservableObject {
     private let antrieb = Antrieb()
     private(set) var ticks = 0
     var onClick: (String) -> Void = { _ in }
+    // Namen als Bild: Setzen und Glyphen malen kosteten je Bild mehr als alles andere. Deckkraft kommt beim Zeichnen dazu.
+    private struct NameSchluessel: Hashable { let titel: String, fett: Bool, hell: Bool, dichte: CGFloat, viertel: Int }
+    private var namen: [NameSchluessel: Image] = [:]
+    private var namenMass: [NameSchluessel: CGSize] = [:]
+    /// `viertel`: um so viele Viertelpixel nach rechts gesetzt. So gleitet auch SwiftUI-Text; in ganzen Pixeln ruckeln die Namen beim Drehen.
+    func name(_ titel: String, fett: Bool, hell: Bool, dichte: CGFloat, viertel: Int) -> (Image, CGSize) {
+        let s = NameSchluessel(titel: titel, fett: fett, hell: hell, dichte: dichte, viertel: viertel)
+        if let b = namen[s] { return (b, namenMass[s]!) }
+        let r = ImageRenderer(content: Text(titel).font(.system(size: 11.5, weight: fett ? .semibold : .regular)).foregroundColor(Color(white: hell ? 0 : 1))
+            .transformEffect(CGAffineTransform(translationX: Double(viertel) / 4 / dichte, y: 0)).padding(.trailing, 1 / dichte))   // padding(.leading) rundet SwiftUI auf ganze Pixel
+        r.scale = dichte
+        let cg = r.cgImage
+        let b = cg.map { Image(decorative: $0, scale: dichte) } ?? Image(decorative: "")
+        let m = cg.map { CGSize(width: Double($0.width) / dichte, height: Double($0.height) / dichte) } ?? .zero
+        namen[s] = b; namenMass[s] = m
+        return (b, m)
+    }
+    struct ArmSchluessel: Equatable { let R, sichtbar: Double, dunkel: Bool, zahl, teile: Int }
+    private var arm: (s: ArmSchluessel, bild: Image?, halb: Double)?
+    /// Ungedreht gemalt, ein Pixel je zwei Punkte (die Wolken sind weich). Erst wenn sich zwei Bilder lang nichts ändert,
+    /// sonst würde beim Zoomen jedes Mal neu gemalt; nil = einzeln zeichnen (auch wenn es zu groß würde).
+    func armBild(_ s: ArmSchluessel, _ male: (CGContext, Double) -> Void) -> (bild: Image, halb: Double)? {
+        let halb = 1.4 * s.R
+        if let a = arm, a.s == s {
+            if let b = a.bild { return (b, halb) }
+            let n = Int(halb.rounded(.up))
+            guard n > 0, n <= 1536, let k = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            k.translateBy(x: 0, y: Double(n)); k.scaleBy(x: Double(n) / (2 * halb), y: -Double(n) / (2 * halb))
+            if s.dunkel { k.setBlendMode(.plusLighter) }
+            male(k, halb)
+            guard let cg = k.makeImage() else { return nil }
+            let b = Image(decorative: cg, scale: 1); arm = (s, b, halb); return (b, halb)
+        }
+        arm = (s, nil, halb); return nil
+    }
     static let fallDauer = 0.6
 
     var laeuft: Bool { antrieb.laeuft }
@@ -50,6 +86,7 @@ final class GraphModell: ObservableObject {
     }
 
     func setze(_ r: [String: Any]) {
+        namen = [:]; namenMass = [:]
         let ks = (r["knoten"] as? [[String: Any]]) ?? []
         let ordner = Array(Set(ks.compactMap { $0["ordner"] as? String })).sorted()
         knoten = ks.enumerated().map { i, k in
@@ -237,8 +274,8 @@ struct GraphAnsicht: View {
     @ObservedObject var ui = UI.s
 
     var body: some View {
-        // Volle Bildrate, nur solange der Graph offen ist: Drehen, Funkeln, Lichtpulse. Reduzierte Bewegung = stehendes Bild.
-        TimelineView(.animation(paused: Bewegung.still)) { tl in
+        // Volle Bildrate, nur solange der Graph offen und sichtbar ist: Drehen, Funkeln, Lichtpulse. Reduzierte Bewegung = stehendes Bild.
+        TimelineView(.animation(paused: Bewegung.still || g.verdeckt)) { tl in
             Canvas { c, size in
                 _ = g.tick
                 let t = tl.date.timeIntervalSinceReferenceDate
@@ -257,24 +294,30 @@ struct GraphAnsicht: View {
         let dunkel = !ui.hell
         // Feste Farbe statt Farbe.t: dynamische NSColors löst SwiftUI bei jedem Strich neu auf (waren 95 % der Zeichenzeit)
         func f(_ a: Double) -> Color { Color(white: dunkel ? 1 : 0, opacity: a) }
-        let glut = c.resolve(Image(nsImage: dunkel ? Galaxie.glutHell : Galaxie.glutDunkel))
-        let blau = dunkel ? c.resolve(Image(nsImage: Galaxie.glutBlau)) : glut
-        let warm = dunkel ? c.resolve(Image(nsImage: Galaxie.glutWarm)) : glut
-        let violett = dunkel ? c.resolve(Image(nsImage: Galaxie.glutViolett)) : glut
-        func wolke(_ bild: GraphicsContext.ResolvedImage, _ p: CGPoint, _ r: Double, _ a: Double) {
-            guard a > 0.002, r > 0.5 else { return }
-            var k = c; k.opacity = min(a, 1); k.draw(bild, in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
-        }
+        let glut = dunkel ? Galaxie.glutHell : Galaxie.glutDunkel
+        let blau = dunkel ? Galaxie.glutBlau : glut
+        let warm = dunkel ? Galaxie.glutWarm : glut
+        let violett = dunkel ? Galaxie.glutViolett : glut
+        let dichte = c.environment.displayScale
         if dunkel { c.blendMode = .plusLighter }
-        func leuchte(_ p: CGPoint, _ r: Double, _ a: Double) {
-            guard a > 0.003, r > 0.5 else { return }
-            var k = c; k.opacity = min(a, 1); k.draw(glut, in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+        var k = c   // eine Kopie für alle Höfe: je Hof eine neue kostete eine Zuweisung
+        var aufgeloest: [ObjectIdentifier: GraphicsContext.ResolvedImage] = [:]
+        func wolke(_ bild: Galaxie.Glut, _ p: CGPoint, _ r: Double, _ a: Double) {
+            guard a > 0.002, r > 0.5 else { return }
+            k.opacity = min(a, 1); let b = bild.bild(2 * r * dichte), id = ObjectIdentifier(b.cg)
+            let fertig = aufgeloest[id] ?? c.resolve(b.bild); aufgeloest[id] = fertig
+            k.draw(fertig, in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
         }
+        func leuchte(_ p: CGPoint, _ r: Double, _ a: Double) { if a > 0.003 { wolke(glut, p, r, a) } }
 
         // Sternenhimmel: Parallaxe beim Schieben, dreht ein Drittel so schnell, funkelt
         let mitte = CGPoint(x: size.width / 2, y: size.height / 2)
         let (ds, dc) = (sin(g.drehung * 0.35), cos(g.drehung * 0.35))
         let span = max(size.width, size.height) * 1.5
+        // Scheiben gleicher Helligkeit (auf 1/128 genau) in einen Pfad: ein Strich je Stern war zu teuer
+        var punkte: [Int: Path] = [:], kreuze: [Int: Path] = [:]
+        func scheibe(_ p: CGPoint, _ r: Double, _ a: Double) { punkte[Int((a * 128).rounded()), default: Path()].addEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)) }
+        func fuelle() { for (a, p) in punkte { c.fill(p, with: .color(f(Double(a) / 128))) }; punkte = [:] }
         for st in Galaxie.himmel {
             var x = (st.x * span + g.px * 0.06 * st.tiefe).truncatingRemainder(dividingBy: span), y = (st.y * span + g.py * 0.06 * st.tiefe).truncatingRemainder(dividingBy: span)
             if x < 0 { x += span }; if y < 0 { y += span }
@@ -282,14 +325,16 @@ struct GraphAnsicht: View {
             let p = CGPoint(x: mitte.x + x * dc - y * ds, y: mitte.y + x * ds + y * dc)
             guard p.x > -4, p.y > -4, p.x < size.width + 4, p.y < size.height + 4 else { continue }
             let a = st.a * (0.55 + 0.45 * sin(t * st.f + st.phase))
-            c.fill(Path(ellipseIn: CGRect(x: p.x - st.r, y: p.y - st.r, width: 2 * st.r, height: 2 * st.r)), with: .color(f(a)))
+            scheibe(p, st.r, a)
             if st.r > 1.0 { leuchte(p, st.r * 4, a * 0.25) }
             if st.r > 1.35 {   // helle Sterne: feines Kreuz
-                var k = Path(); k.move(to: CGPoint(x: p.x - st.r * 5, y: p.y)); k.addLine(to: CGPoint(x: p.x + st.r * 5, y: p.y))
+                var k = kreuze[Int((a * 0.35 * 256).rounded()), default: Path()]; k.move(to: CGPoint(x: p.x - st.r * 5, y: p.y)); k.addLine(to: CGPoint(x: p.x + st.r * 5, y: p.y))
                 k.move(to: CGPoint(x: p.x, y: p.y - st.r * 5)); k.addLine(to: CGPoint(x: p.x, y: p.y + st.r * 5))
-                c.stroke(k, with: .color(f(a * 0.35)), lineWidth: 0.5)
+                kreuze[Int((a * 0.35 * 256).rounded())] = k
             }
         }
+        fuelle()
+        for (a, k) in kreuze { c.stroke(k, with: .color(f(Double(a) / 256)), lineWidth: 0.5) }
         guard !g.knoten.isEmpty else { return }
 
         let auf = g.erscheinen(), zoom = g.zoom, sz = zoom.squareRoot()
@@ -313,12 +358,28 @@ struct GraphAnsicht: View {
             let teile = max(260, 1800 / g.armZahl)
             let arme = Galaxie.arme(g.armZahl, teile), (cs, sn) = (cos(g.drehung), sin(g.drehung))
             let R = max(g.armRadius, ausdehnung * 1.75)   // Abstoßung schiebt Seiten über den Zielradius hinaus
+            // Die 400 Armwolken drehen sich nur starr mit: in Ruhe als ein Bild gemalt statt einzeln
+            func armRadiusWolke(_ k: Galaxie.Korn) -> Double { R * (0.10 + 0.12 * k.sw) * zoom * sichtbar }
+            let lage = g.armBild(GraphModell.ArmSchluessel(R: R * zoom, sichtbar: sichtbar, dunkel: dunkel, zahl: g.armZahl, teile: teile)) { k, halb in
+                for a in 0..<g.armZahl {
+                    for j in stride(from: 0, to: teile, by: 9) {
+                        let w = arme[a * teile + j], r = armRadiusWolke(w)
+                        let b = (w.sw < 0.55 ? blau : violett).bild(r).cg
+                        k.setAlpha((0.11 - 0.06 * w.tt) * sichtbar)
+                        k.draw(b, in: CGRect(x: halb + w.x * R * zoom - r, y: halb + w.y * R * zoom - r, width: 2 * r, height: 2 * r))
+                    }
+                }
+            }
+            if let lage {
+                var d = c; d.translateBy(x: z0.x, y: z0.y); d.rotate(by: .radians(g.drehung))
+                d.draw(lage.bild, in: CGRect(x: -lage.halb, y: -lage.halb, width: 2 * lage.halb, height: 2 * lage.halb))
+            }
             for a in 0..<g.armZahl {
                 for j in 0..<teile {
                     let k = arme[a * teile + j], tt = k.tt, sw = k.sw
                     let q = CGPoint(x: z0.x + (k.x * cs - k.y * sn) * R * zoom, y: z0.y + (k.x * sn + k.y * cs) * R * zoom)
-                    if j % 9 == 0 {
-                        wolke(sw < 0.55 ? blau : violett, q, R * (0.10 + 0.12 * sw) * zoom * sichtbar, (0.11 - 0.06 * tt) * sichtbar)
+                    if j % 9 == 0, lage == nil {
+                        wolke(sw < 0.55 ? blau : violett, q, armRadiusWolke(k), (0.11 - 0.06 * tt) * sichtbar)
                     }
                     let rr = k.rr * sichtbar
                     let el = CGRect(x: q.x - rr, y: q.y - rr, width: 2 * rr, height: 2 * rr)
@@ -385,8 +446,9 @@ struct GraphAnsicht: View {
             leuchte(p, hof, a * (dunkel ? 0.55 : 0.25))
             if g.hover == i { leuchte(p, hof * 2.2, 0.35) }
             let kern = r * 0.62
-            c.fill(Path(ellipseIn: CGRect(x: p.x - kern, y: p.y - kern, width: 2 * kern, height: 2 * kern)), with: .color(f(min(a * 1.1, 1))))
+            scheibe(p, kern, min(a * 1.1, 1))
         }
+        fuelle()
 
         // Namen: beim Hover die Nachbarschaft, sonst blenden sie mit dem Zoom ein (große Sterne früher)
         c.blendMode = .normal
@@ -399,7 +461,12 @@ struct GraphAnsicht: View {
             let p = punkt(i), r = g.radius(k) * sz
             guard p.x > -150, p.y > -40, p.x < size.width + 150, p.y < size.height + 20 else { continue }
             frei -= 1; if frei < 0 { break }
-            c.draw(Text(k.titel).font(.system(size: 11.5, weight: g.hover == i ? .semibold : .regular)).foregroundColor(f(0.85 * a)), at: CGPoint(x: p.x, y: p.y + r + 4), anchor: .top)
+            var n = c; n.opacity = min(0.85 * a, 1)
+            // Bild auf ganze Pixel, sonst wird die Schrift beim Abtasten weich; der Rest steckt im Viertel
+            let breite = g.name(k.titel, fett: g.hover == i, hell: !dunkel, dichte: dichte, viertel: 0).1.width - 1 / dichte
+            let v = ((p.x - breite / 2) * dichte * 4).rounded(), x = (v / 4).rounded(.down)
+            let (bild, mass) = g.name(k.titel, fett: g.hover == i, hell: !dunkel, dichte: dichte, viertel: Int(v - x * 4))
+            n.draw(bild, in: CGRect(x: x / dichte, y: ((p.y + r + 4) * dichte).rounded(.up) / dichte, width: mass.width, height: mass.height))
         }
     }
 }
@@ -419,18 +486,30 @@ enum Galaxie {
         armeCache = (zahl, teile, k); return k
     }
     struct Stern { let x, y, r, a, f, phase, tiefe: Double }
-    static func glut(_ farbe: NSColor) -> NSImage {
-        NSImage(size: NSSize(width: 128, height: 128), flipped: false) { r in
-            NSGradient(colorsAndLocations: (farbe.withAlphaComponent(1), 0), (farbe.withAlphaComponent(0.5), 0.1), (farbe.withAlphaComponent(0.16), 0.32), (farbe.withAlphaComponent(0.04), 0.62), (farbe.withAlphaComponent(0), 1))!
-                .draw(in: NSBezierPath(ovalIn: r), relativeCenterPosition: .zero)
-            return true
+    /// Als Bitmap in Stufen: ein NSImage mit Zeichenblock malte SwiftUI bei jedem Strich als Verlauf neu.
+    struct Glut {
+        private let stufen: [(cg: CGImage, bild: Image)]
+        init(_ farbe: NSColor) {
+            stufen = [32, 64, 128, 256, 512].map { n in
+                let k = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: k, flipped: false)
+                let r = NSRect(x: 0, y: 0, width: n, height: n)
+                NSGradient(colorsAndLocations: (farbe.withAlphaComponent(1), 0), (farbe.withAlphaComponent(0.5), 0.1), (farbe.withAlphaComponent(0.16), 0.32), (farbe.withAlphaComponent(0.04), 0.62), (farbe.withAlphaComponent(0), 1))!
+                    .draw(in: NSBezierPath(ovalIn: r), relativeCenterPosition: .zero)
+                NSGraphicsContext.restoreGraphicsState()
+                let cg = k.makeImage()!
+                return (cg, Image(decorative: cg, scale: 1))
+            }
         }
+        /// Kleinste Stufe, die so groß ist wie der Kreis in Pixeln.
+        func bild(_ pixel: Double) -> (cg: CGImage, bild: Image) { stufen[pixel <= 32 ? 0 : pixel <= 64 ? 1 : pixel <= 128 ? 2 : pixel <= 256 ? 3 : 4] }
     }
-    static let glutHell = glut(.white), glutDunkel = glut(.black)
+    static let glutHell = Glut(.white), glutDunkel = Glut(.black)
     // Leichte Tönung nur im Dunkeln: Arme kühl, Kern warm, Nebel violett
-    static let glutBlau = glut(NSColor(red: 0.62, green: 0.75, blue: 1, alpha: 1))
-    static let glutWarm = glut(NSColor(red: 1, green: 0.88, blue: 0.72, alpha: 1))
-    static let glutViolett = glut(NSColor(red: 0.78, green: 0.62, blue: 1, alpha: 1))
+    static let glutBlau = Glut(NSColor(red: 0.62, green: 0.75, blue: 1, alpha: 1))
+    static let glutWarm = Glut(NSColor(red: 1, green: 0.88, blue: 0.72, alpha: 1))
+    static let glutViolett = Glut(NSColor(red: 0.78, green: 0.62, blue: 1, alpha: 1))
     /// Fester Zufall 0..<1 je Zahl (gleiches Bild bei jedem Start).
     static func hash(_ n: Int) -> Double { var z = UInt64(bitPattern: Int64(n)) &+ 0x9E3779B97F4A7C15; z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB; return Double((z ^ (z >> 31)) >> 11) / Double(1 << 53) }
     static let himmel: [Stern] = {
@@ -453,6 +532,19 @@ struct GraphEingaben: NSViewRepresentable {
         var g: GraphModell!
         private var start = CGPoint.zero, zuletzt = CGPoint.zero, knoten: Int?, bewegt = false
         override var isFlipped: Bool { true }
+        // TimelineView zeichnet auch in einem verdeckten oder minimierten Fenster weiter: dort pausieren.
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let n = NotificationCenter.default
+            n.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+            if let w = window { n.addObserver(self, selector: #selector(sichtbarkeit), name: NSWindow.didChangeOcclusionStateNotification, object: w) }
+            DispatchQueue.main.async { [weak self] in self?.sichtbarkeit() }
+        }
+        @objc private func sichtbarkeit() {
+            // Testläufe zeichnen in ein Fenster neben dem Bildschirm, das nie als sichtbar gilt
+            let v = !testbetrieb && window?.occlusionState.contains(.visible) == false
+            if g.verdeckt != v { g.verdeckt = v }
+        }
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             trackingAreas.forEach(removeTrackingArea)
