@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>A native Markdown editor for macOS that hands in clean PDFs.</b><br>
-  Write like in Notion, keep plain files like in Obsidian, print like you fought Word for an hour. You didn't.
+  Type on the left, watch the finished A4 page on the right.
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
   <br><sub>29 seconds, with sound. Nobody talks.</sub>
 </p>
 
-You type on the left. On the right is the real A4 page, typeset by [Typst](https://typst.app) every time you pause. What you see there is the PDF you hand in.
+The page on the right is typeset by [Typst](https://typst.app) every time you pause. What you see there is the PDF you hand in.
 
 *Heft* is German for exercise book. The raven came with it. It has opinions about Word.
 
@@ -50,7 +50,7 @@ Your notes live in `~/Heft`. Pick another folder with ⌘⇧O, an existing Obsid
 
 ### Writes like Notion
 
-Markdown markers disappear while you type. `/` opens the menu for headings, tasks, tables, images, code, math, callouts and toggles. Every table row and column has a handle to drag, duplicate, align or delete it.
+Markdown markers disappear while you type. `/` opens the menu for headings, tasks, tables, images, code, math, callouts and toggles. Every table row and column has a handle to drag, duplicate or delete it, and columns can be aligned.
 
 | Type `/` | Grab a handle |
 |---|---|
@@ -58,7 +58,7 @@ Markdown markers disappear while you type. `/` opens the menu for headings, task
 
 ### Hands in like Word, minus Word
 
-One click saves the PDF: justified, hyphenated, with header and page number. Click **Default** under the title to set font, margins and line spacing for the folder. Does your teacher or boss insist on a Word template? Import the `.docx` and Heft copies its formatting.
+One click saves the PDF: justified, hyphenated, with page numbers, and a header if you set one. Click **Default** under the title to set font, margins and line spacing for the folder. Does your teacher or boss insist on a Word template? Import the `.docx` and Heft copies its formatting.
 
 | The page, live | ⌘K finds it |
 |---|---|
@@ -86,15 +86,15 @@ Link pages with `[[Page]]`. Rename one and every link follows. The graph shows y
 - **History** per page with line diff and restore, on top of Git (⌘Y).
 - **Templates and daily notes** (⌘D) and a **command palette** (⌘⇧P).
 - **Website export**: the whole folder as static HTML, without JavaScript.
-- **Terminal**: `heft <page>`, `heft neu "Title"`, `heft suche "text"`, plus `heft://` links.
-- **JSON output** from `heft-kern`, so scripts and AI assistants can read the vault.
+- **Terminal**: `heft <page>`, `heft neu "Title"` for a new page, `heft suche "text"` to search, plus `heft://` links. Set it up once with **File > Install Terminal Command**.
+- **JSON output** from `Heft.app/Contents/MacOS/heft-kern`, so scripts and AI assistants can read your notes.
 - English and German, light and dark, up to 120 Hz.
 
 ## Performance
 
 With a page open and nobody typing, Heft uses about **0.3% CPU and 37 MB** of memory. Right after typesetting a PDF and flying through the graph it is about 390 MB. More than half of that is Typst, which quits after two minutes without work. The turning graph is the expensive part for the CPU, at around 18% of one core.
 
-The raven doesn't wait either. Longest single pause during each action, version 0.2 against 0.3:
+The raven doesn't wait. Longest single pause during each action, version 0.2 against 0.3:
 
 | | 0.2 | 0.3 |
 |---|---|---|
@@ -105,11 +105,11 @@ The raven doesn't wait either. Longest single pause during each action, version 
 | Switch from Write to Pages | 198 ms | **35 ms** |
 | Graph with 2,000 pages | 8.9 ms | **3.3 ms** |
 
-- **Live page:** an edit in a 269-page document is painted after about 90 ms. It used to take 1.5 s.
+- **Live page:** setting an edited 269-page document again takes about 90 ms. It used to take 1.5 s.
 - **Memory:** 300 MB instead of 858 MB for the app itself in a test run with 300 pages, Typst not counted.
 - **Battery:** the graph slows down when nothing moves and stops when you switch to another app.
 
-Measured on an M5 MacBook on battery. The table compares both versions side by side, median of several rounds; the idle numbers come from a folder with 46 short pages. Not tested on an M1 yet. To keep up with a 120 Hz screen, a pause has to stay under 8.3 ms, so very large notes can still drop a few frames.
+Measured on an M5 MacBook on battery. The table compares both versions side by side, median of several rounds; the idle numbers come from a folder with 46 short pages. Not tested on an M1 yet. To keep up with a 120 Hz screen, a pause has to stay under 8.3 ms. Only the graph manages that so far, everything else in the table still drops a few frames.
 
 ## Keyboard
 
@@ -117,6 +117,7 @@ Measured on an M5 MacBook on battery. The table compares both versions side by s
 |---|---|
 | `/` or `[[` | Insert a block or a link |
 | ⌘N | New page |
+| ⌘E | Save the PDF |
 | ⌘K | Search |
 | ⌘⇧P | Command palette |
 | ⌘1 ⌘2 ⌘3 | Write, Pages, Graph |
@@ -128,6 +129,9 @@ Measured on an M5 MacBook on battery. The table compares both versions side by s
 
 | Where | Keys |
 |---|---|
+| Files | ⌘⇧N new folder, ⌘⇧O choose the notes folder, ⌘O open a Word template |
+| Text | ⌘B bold, ⌘I italic, ⌘F find in the page |
+| Window | ⌃⌘S sidebar, ⌘G graph on and off |
 | Menus | ↑ ↓ or Tab ⇧Tab to pick, Return to insert, Esc to close |
 | Search | ↑ ↓ or Tab ⇧Tab, Return opens |
 | Tables | Tab ⇧Tab, arrow keys between cells (← → at the cell edge), Return goes down, Esc leaves |
@@ -145,7 +149,8 @@ Measured on an M5 MacBook on battery. The table compares both versions side by s
 - **It's version 0.3.** Keep your notes in Git or a backup, as you would with any young editor.
 - **Hyphenation is German by default.** For English pages, click **Default** under the page title and change any setting. That puts a `formatvorlage.toml` in the folder. Set `sprache = "en"` and `region = "US"` in it.
 - **The default font is Calibri**, which comes with Microsoft Word. Without it, Heft uses Helvetica Neue. The raven calls this an upgrade.
-- Some error messages and the code comments are German.
+- **Heft brings a German example folder** called `Deutsch`. Version 0.3 also puts it into a folder that already has notes. The next version only does that when the folder is empty.
+- **Some corners are still German only:** the terminal commands and their messages, errors from the core, the keys in `formatvorlage.toml`, and the code comments.
 
 Found a bug? [Open an issue](https://github.com/emir55-alt/Heft/issues/new/choose). A short Markdown sample that breaks it helps the most. Want to fix it yourself? [CONTRIBUTING.md](CONTRIBUTING.md) is one page long.
 
