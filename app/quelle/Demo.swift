@@ -79,28 +79,41 @@ enum Demo {
             m.modus = .graph; await t.warte(3)
             log("graph"); await t.warte(3); log("fertig"); return true
         }
-        if let name = ProcessInfo.processInfo.environment["HEFT_DEMO_FILM"] {   // README-Film: tippen neben der fertigen Seite, Tabelle über "/", Suche, Graph; Wert = Name der Seite
+        if let name = ProcessInfo.processInfo.environment["HEFT_DEMO_FILM"] {   // README-Film; Wert = Name der Seite. Dunkel, Englisch und Leiste zu kommen als Startargumente, damit nichts in den Einstellungen landet.
+            m.modus = .graph; await t.warte(1); Suche.zeige(a); await t.warte(0.8); Suche.schliesse(); m.modus = .schreiben; await t.warte(0.8)   // einmal vorab öffnen: Ladebalken gibt es nur beim allerersten Mal
             guard let k = t.suche(m.baum, name), let tv = t.findeText(a.fenster.contentView!) else { print("DEMO abgebrochen: keine Seite \(name)"); exit(2) }
-            func tippe(_ s: String, _ pause: Double = 0.035) async { for c in s { tv.insertText(String(c), replacementRange: tv.selectedRange()); await t.warte(pause) } }
-            UI.s.setze(hell: false, fenster: a.fenster, animiert: false); m.waehle(k); await t.warte(0.6)
+            func marke(_ n: String) { print(String(format: "MARKE %@ %.4f", n, CACurrentMediaTime())); fflush(stdout) }   // gleiche Uhr wie die Aufnahme
+            func tippe(_ s: String, _ pause: Double = 0.04) async {   // leicht ungleich wie ein Mensch, aber jedes Mal gleich
+                for (i, c) in s.enumerated() { marke("taste"); tv.insertText(String(c), replacementRange: tv.selectedRange()); await t.warte(pause * (0.65 + 0.7 * Double((i * 7) % 11) / 10)) }
+            }
+            m.waehle(k); await t.warte(0.6)
             m.modus = .seiten; _ = await t.bis(15) { !m.vorschau.bilder.isEmpty }
-            a.fenster.makeFirstResponder(tv); tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0)); await t.warte(1.5)
-            log("film"); await tippe("\n\n## Potato experiment\n\nA potato slice in **salt water** goes soft. The water leaves its cells.\n\n"); await t.warte(0.5)
-            await tippe("/Ta", 0.3); await t.warte(0.7); _ = Slash.taste(36); await t.warte(0.8)
-            for (r, z) in [["Water", "Before", "After"], ["Salt", "12 g", "9 g"], ["Tap", "12 g", "14 g"]].enumerated() {
+            a.fenster.makeFirstResponder(tv); tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0)); tv.enclosingScrollView?.hasVerticalScroller = false; await t.warte(2.5)
+            marke("tippen"); await tippe("\n\n## Potato experiment\n\nA potato slice in **salt water** goes soft. The water leaves its cells.\n\n"); await t.warte(0.5)
+            marke("slash"); await tippe("/ta", 0.22); await t.warte(0.7); marke("enter"); _ = Slash.taste(36); await t.warte(0.7)
+            marke("tabelle")
+            for (r, z) in [["Slice in", "Before", "After"], ["Salt water", "12 g", "9 g"], ["Tap water", "12 g", "14 g"]].enumerated() {
+                if let v = tv.tabellenAnsichten.last, r == v.felder.count { v.zeileEinfuegen(r); await t.warte(0.45) }   // wie Tab in der letzten Zelle
                 for (s, w) in z.enumerated() {
-                    guard let v = tv.tabellenAnsichten.last, r < v.felder.count, s < v.felder[r].count else { continue }
-                    v.fokus(r, s); let f = v.felder[r][s]; f.stringValue = w
-                    v.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: f)); await t.warte(0.16)
+                    guard let v = tv.tabellenAnsichten.last, r < v.felder.count, s < v.felder[r].count else { print("DEMO Zelle \(r),\(s) fehlt"); continue }
+                    v.fokus(r, s); let f = v.felder[r][s]
+                    for n in 1...w.count { marke("taste"); f.stringValue = String(w.prefix(n)); v.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: f)); await t.warte(0.032) }
                 }
             }
-            tv.tabellenAnsichten.last?.verlasse(unten: true); await t.warte(1.8)
-            log("suche"); Suche.zeige(a); await t.warte(0.5); for i in 1...5 { Suche.setze(String("redox".prefix(i))); await t.warte(0.13) }
-            await t.warte(1.2); Suche.schliesse(); await t.warte(0.6)
-            log("graph"); withAnimation(Bewegung.gleit) { m.modus = .graph }; await t.warte(4)
+            tv.tabellenAnsichten.last?.verlasse(unten: true); marke("tabelle-fertig"); await t.warte(2)
+            marke("pdf"); m.pdfSichern(); _ = await t.bis(20) { m.pdf == .fertig }; marke("pdf-fertig"); await t.warte(1.1)
+            marke("schreiben"); withAnimation(Bewegung.gleit) { m.modus = .schreiben }; await t.warte(0.75)   // die Suche liegt sonst halb über der weißen Seite
+            marke("suche"); Suche.zeige(a); await t.warte(0.6)
+            for i in 1...6 { marke("taste"); Suche.setze(String("respir".prefix(i))); Suche.feld.currentEditor()?.selectedRange = NSRange(location: i, length: 0); await t.warte(0.11) }
+            await t.warte(1); marke("oeffnen"); await Suche.bestaetige(); await t.warte(1.45)
+            marke("graph"); withAnimation(Bewegung.gleit) { m.modus = .graph }; await t.warte(2.4)
             let g = m.graph
-            if let i = g.knoten.indices.max(by: { g.knoten[$0].grad < g.knoten[$1].grad }) { g.setzeHover(i); await t.warte(2.5); g.setzeHover(nil) }
-            await t.warte(1); log("fertig"); return true
+            func enge(_ i: Int) -> Double {   // kleinster Abstand der Namen, die beim Hover aufleuchten: sonst liegen sie übereinander
+                let n = [i] + g.kanten.compactMap { $0.0 == i ? $0.1 : $0.1 == i ? $0.0 : nil }
+                return n.flatMap { a in n.compactMap { b in a < b ? hypot((g.knoten[a].x - g.knoten[b].x) / 3, g.knoten[a].y - g.knoten[b].y) : nil } }.min() ?? 0
+            }
+            if let i = g.knoten.indices.filter({ g.knoten[$0].grad >= 6 }).max(by: { enge($0) < enge($1) }) { marke("hover"); g.setzeHover(i); await t.warte(2.4); g.setzeHover(nil) }
+            await t.warte(1); marke("ende"); log("fertig"); return true
         }
         if ProcessInfo.processInfo.environment["HEFT_DEMO_PFLEGE"] == "1" {   // ⌘F-Leiste, ⌘B, Umbenennen mit Verweisen im sichtbaren Fenster, Pausen für Aufnahmen
             let w = Tresor.wurzel, fm = FileManager.default
