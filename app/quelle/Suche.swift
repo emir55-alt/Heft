@@ -200,6 +200,12 @@ enum Suche {
     static var ziel = NSRect.zero
     static var animiert = false
     static let breite: CGFloat = 580
+    private static var hoehe: CGFloat = 0, wuchs = 0   // gerade gezeigte Höhe, federt der Zielhöhe nach, wenn sich die Zahl der Treffer ändert
+
+    /// Zielrahmen mit der gerade gezeigten Höhe, die Oberkante bleibt stehen.
+    private static func rahmen(_ o: NSView) -> NSRect {
+        NSRect(x: ziel.minX, y: o.superview?.isFlipped == false ? ziel.maxY - hoehe : ziel.minY, width: ziel.width, height: hoehe)
+    }
 
     /// Rechteck der Lupe in Koordinaten von cv.
     private static func lupe(_ cv: NSView) -> NSRect {
@@ -259,19 +265,19 @@ enum Suche {
             if let o = overlay, o.window != nil, !o.bounds.contains(o.convert(e.locationInWindow, from: nil)) { schliesse() }
             return e
         } }
-        animiert = true
+        animiert = true; hoehe = 0
         aktualisiere()
         let start = lupe(cv), still = Bewegung.still
         setzeRahmen(g, still ? ziel : start, still ? 0 : 0)
         a.fenster.makeFirstResponder(feld)
         Bewegung.takte(still ? 0.15 : 0.7, { t in
             guard overlay === g else { return }
-            let p = still ? 1 : Bewegung.wert(Bewegung.aufF, t)
+            let p = still ? 1 : Bewegung.wert(Bewegung.aufF, t), ziel = rahmen(g)
             let r = NSRect(x: start.minX + (ziel.minX - start.minX) * p, y: start.minY + (ziel.minY - start.minY) * p,
                            width: max(1, start.width + (ziel.width - start.width) * p), height: max(1, start.height + (ziel.height - start.height) * p))
             setzeRahmen(g, r, still ? min(1, t / 0.15) : min(1, max(0, (t - 0.06) / 0.16)))
             liste.zeit = still ? nil : t; liste.needsDisplay = true
-        }, fertig: { if overlay === g { animiert = false; liste.zeit = nil; liste.needsDisplay = true; setzeRahmen(g, ziel, 1) } })
+        }, fertig: { if overlay === g { animiert = false; liste.zeit = nil; liste.needsDisplay = true; setzeRahmen(g, rahmen(g), 1) } })
     }
 
     static func schliesse() {
@@ -284,7 +290,12 @@ enum Suche {
         guard let o, let cv = o.superview else { return }
         animiert = false
         let von = o.frame, nach = lupe(cv), st = pin, still = Bewegung.still
-        Bewegung.takte(still ? 0.12 : 0.3, { t in
+        // Eine Seite zu öffnen hält den Hauptthread kurz an: dann wartet die Bewegung (höchstens 0,15 s), statt halb fertig einzusteigen
+        let dauer = still ? 0.12 : 0.3; var alt = 0.0, pause = 0.0
+        Bewegung.takte(dauer + 0.15, { roh in
+            pause = min(0.15, pause + max(0, roh - alt - 1.0 / 60)); alt = roh
+            let t = roh - pause
+            if t >= dauer { o.removeFromSuperview(); return }
             let p = still ? 0 : Bewegung.wert(Bewegung.zuF, t)
             let r = NSRect(x: von.minX + (nach.minX - von.minX) * p, y: von.minY + (nach.minY - von.minY) * p,
                            width: max(1, von.width + (nach.width - von.width) * p), height: max(1, von.height + (nach.height - von.height) * p))
@@ -314,7 +325,7 @@ enum Suche {
         let sichtbar = funde.isEmpty && laedt ? 3 : min(funde.count, 9)
         let lh = CGFloat(sichtbar) * Trefferliste.zeile + (sichtbar > 0 ? 8 : 0)
         let h = 56 + lh, b = breite
-        let y: CGFloat = cv.isFlipped ? 90 : cv.bounds.height - 90 - h
+        let y: CGFloat = cv.isFlipped ? 90 : cv.bounds.height - 90 - h, vorher = ziel.height
         ziel = NSRect(x: (cv.bounds.width - b) / 2, y: y, width: b, height: h)
         o.autoresizingMask = [.minXMargin, .maxXMargin, cv.isFlipped ? .maxYMargin : .minYMargin]
         pin.frame.size = NSSize(width: b, height: h)
@@ -328,7 +339,16 @@ enum Suche {
         if zeigen && skelett == nil { let h = NSHostingView(rootView: Skelett(zeilen: 3)); h.alphaValue = 0; pin.addSubview(h); skelett = h; NSAnimationContext.runAnimationGroup { $0.duration = 0.2; h.animator().alphaValue = 1 } }
         if let h = skelett { h.frame = NSRect(x: 18, y: 8, width: b - 36, height: max(0, lh - 16)); if !zeigen { skelett = nil; NSAnimationContext.runAnimationGroup({ $0.duration = 0.15; h.animator().alphaValue = 0 }, completionHandler: { h.removeFromSuperview() }) } }
         if !funde.isEmpty { liste.scrollToVisible(NSRect(x: 0, y: CGFloat(wahl) * Trefferliste.zeile, width: 1, height: Trefferliste.zeile)) }
-        if !animiert { setzeRahmen(o, ziel, 1) }
+        if hoehe == 0 || Bewegung.still { hoehe = h } else if h != vorher {
+            wuchs += 1
+            let lauf = wuchs, von = hoehe, feder = h > von ? Bewegung.gleitF : Bewegung.zuF
+            Bewegung.takte(0.6, { t in
+                guard lauf == wuchs, overlay === o else { return }
+                hoehe = t >= 0.6 ? h : von + (h - von) * Bewegung.wert(feder, t)
+                if !animiert { setzeRahmen(o, rahmen(o), 1) }
+            })
+        }
+        setzeRahmen(o, animiert ? o.frame : rahmen(o), animiert ? pin.alphaValue : 1)   // auch beim Öffnen sofort, sonst steht der neue Inhalt ein Bild lang versetzt
     }
 
     static func bewege(_ d: Int) {
