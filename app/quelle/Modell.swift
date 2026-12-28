@@ -44,6 +44,7 @@ final class Heft: ObservableObject {
     private(set) var ladeId = 0
     private(set) var richtung = 1            // 1 = neue Seite steht in der Leiste unter der alten
     private(set) var text = ""
+    private var nachziehen = false           // Textspeicher geändert, `textGeaendert` kam noch nicht: erst dann den ganzen Text vergleichen
     private var sichernTimer: Timer?
     private var vorschauTimer: Timer?
     private var lauf = 0, leseLauf = 0
@@ -66,8 +67,9 @@ final class Heft: ObservableObject {
         NotificationCenter.default.addObserver(forName: NSTextStorage.didProcessEditingNotification, object: nil, queue: .main) { [weak self] n in
             MainActor.assumeIsolated {
                 guard let self, let ts = n.object as? NSTextStorage, ts.editedMask.contains(.editedCharacters) else { return }
+                self.nachziehen = true
                 DispatchQueue.main.async {
-                    guard let tv = NSApp.windows.lazy.compactMap({ self.textansicht($0.contentView) }).first, tv.textStorage === ts, !(tv.string as NSString).isEqual(to: self.text) else { return }
+                    guard self.nachziehen, let tv = NSApp.windows.lazy.compactMap({ self.textansicht($0.contentView) }).first, tv.textStorage === ts, !(tv.string as NSString).isEqual(to: self.text) else { return }
                     NotificationCenter.default.post(name: NSText.didChangeNotification, object: tv)
                 }
             }
@@ -449,7 +451,7 @@ final class Heft: ObservableObject {
             guard let url = neueDatei(neu) else { return }
             seite = url; crlf = false; verwaist = false; konfliktZiel = nil; stand = (datum(url), Data(neu.utf8)); eigenschaftenLesen()
         }
-        text = neu
+        text = neu; nachziehen = false
         // @Published meldet auch gleiche Werte: ohne Vergleich baute jede Taste die ganze Oberfläche neu auf
         let a = Kopf.feld("abgabe", in: neu)
         if abgabe != a { abgabe = a }
