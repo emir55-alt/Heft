@@ -97,6 +97,18 @@ enum Hervorhebung {
         return (r, para)
     }
 
+    /// Textbreite geändert: nur der reservierte Platz über den Bildern hängt daran, alles andere bricht TextKit selbst um.
+    static func bildplatz(_ ts: NSTextStorage, _ g: Gestaltung) {
+        ts.beginEditing()
+        for r in g.bildreihen {
+            guard let e = r.elemente.first, NSMaxRange(e.voll) <= ts.length,
+                  let p = (ts.attribute(.paragraphStyle, at: e.voll.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle else { continue }
+            let platz = Bilder.mass(r).reserviert
+            if p.paragraphSpacingBefore != platz { p.paragraphSpacingBefore = platz; ts.addAttribute(.paragraphStyle, value: p, range: e.voll) }
+        }
+        ts.endEditing()
+    }
+
     /// Nur Cursor oder Auswahl gewandert: die vorher und die jetzt aktiven Zeilen neu gestalten. nil = der Kopf ist betroffen, alles neu.
     static func anwendenAuswahl(_ ts: NSTextStorage, alt: Gestaltung, altAktiv: NSRange, auswahl: NSRange) -> Gestaltung? {
         let s = ts.string as NSString

@@ -70,6 +70,12 @@ enum TestlaufBilder {
         pruefe("zwei Zeilen Beispielseite-2 und -3", z == ["![|voll](bilder/Beispielseite-2.png)", "![|voll](bilder/Beispielseite-3.png)"])
         pruefe("Zeilen stehen direkt untereinander, durch Leerzeile vom Bild darüber getrennt", tv.string.contains("![|halb](bilder/\(name))\n\n" + z.joined(separator: "\n") + "\n"))
         pruefe("zwei Reihen: Einzelbild und Reihe aus 2", tv.gestaltung.bildreihen.map(\.elemente.count) == [1, 2, 1])
+        // Schmaleres Fenster: nur den Bildplatz nachziehen muss dasselbe ergeben wie alles neu gestalten
+        let breit = Bilder.breite, teil = NSTextStorage(attributedString: tv.textStorage!), alles = NSTextStorage(attributedString: tv.textStorage!)
+        Bilder.breite = breit * 0.6
+        Hervorhebung.bildplatz(teil, tv.gestaltung); _ = Hervorhebung.anwenden(alles, auswahl: tv.selectedRange())
+        Bilder.breite = breit
+        pruefe("Schmaler: Bildplatz allein nachgezogen = ganz neu gestaltet", teil.isEqual(to: alles) && !teil.isEqual(to: tv.textStorage!))
         for (alt, neu) in [("![|voll](bilder/Beispielseite-2", "![Apfel|voll](bilder/Beispielseite-2"), ("![|voll](bilder/Beispielseite-3", "![Birne|voll](bilder/Beispielseite-3"), ("![|halb](", "![Ein Screenshot|halb](")] {
             let r = (tv.string as NSString).range(of: alt)
             if tv.shouldChangeText(in: r, replacementString: neu) { tv.replaceCharacters(in: r, with: neu); tv.didChangeText() }

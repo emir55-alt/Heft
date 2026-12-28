@@ -55,8 +55,9 @@ final class Textansicht: NSTextView {
         let b = s.width - 2 * rand - 10
         if s.width > 200, abs(Bilder.breite - b) > 0.5 {
             Bilder.breite = b
-            // Nur Bilder und Tabellen reservieren Platz nach der Breite; bei reinem Text bricht TextKit selbst um
-            if !gestaltung.bildreihen.isEmpty || !gestaltung.tabellen.isEmpty { DispatchQueue.main.async { self.neuGestalten?() } }
+            if !gestaltung.bildreihen.isEmpty { DispatchQueue.main.async { [self] in
+                if let ts = textStorage { Hervorhebung.bildplatz(ts, gestaltung); needsDisplay = true; rahmenNachfuehren() }
+            } }
         }
         if !gestaltung.tabellen.isEmpty { ordneTabellen() }
         // Beim Rollen ändert sich ständig die geschätzte Höhe: SwiftUI nur bei echter Änderung neu setzen lassen
