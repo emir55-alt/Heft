@@ -1,29 +1,44 @@
-// Ruft heft-kern auf: ein Dauerprozess ("dienst", Aufträge zeilenweise per stdin), bei Fehlern Einzelaufruf.
+// Ruft heft-kern auf: Dauerprozesse ("dienst", Aufträge zeilenweise per stdin), bei Fehlern Einzelaufruf.
 import Foundation
 
 enum Kern {
     nonisolated static var programm: URL {
         Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("heft-kern")
     }
-
-    private nonisolated(unsafe) static var dienst: (p: Process, ein: FileHandle, aus: FileHandle)?
-    private nonisolated(unsafe) static var puffer = Data()
-    private nonisolated static let sperre = NSLock()
+    /// Setzen dauert bei langen Seiten; Graph, Verweise und Code sollen nicht dahinter warten.
+    private nonisolated static let setzer = Dienst(), leser = Dienst()
 
     nonisolated static func rufe(_ args: [String]) -> [String: Any] {
+        (["graph", "verweise", "code"].contains(args.first) ? leser : setzer).rufe(args)
+    }
+}
+
+private nonisolated final class Dienst: @unchecked Sendable {   // alles Veränderliche nur unter `sperre`
+    private var dienst: (p: Process, ein: FileHandle, aus: FileHandle)?
+    private var puffer = Data()
+    private var auftrag = 0
+    private let sperre = NSLock()
+
+    func rufe(_ args: [String]) -> [String: Any] {
         sperre.lock(); defer { sperre.unlock() }
+        auftrag += 1
+        // Der Setzer hält nach langen Seiten einige 100 MB: nach zwei Minuten Ruhe gehen sie zurück ans System
+        defer { DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 120) { [self, auftrag] in
+            sperre.lock(); defer { sperre.unlock() }
+            if auftrag == self.auftrag { beendeDienst() }
+        } }
         if let r = ueberDienst(args) { return r }
         beendeDienst() // tot oder hängt: nächster Versuch startet neu, dieser fällt auf den Einzelaufruf zurück
         return einzeln(args)
     }
 
-    private nonisolated static func beendeDienst() {
+    private func beendeDienst() {
         dienst?.p.terminate(); dienst = nil; puffer = Data()
     }
 
-    private nonisolated static func starte() -> Bool {
+    private func starte() -> Bool {
         let p = Process(), i = Pipe(), o = Pipe()
-        p.executableURL = programm
+        p.executableURL = Kern.programm
         p.arguments = ["dienst"]
         p.standardInput = i; p.standardOutput = o; p.standardError = FileHandle.nullDevice
         guard (try? p.run()) != nil else { return false }
@@ -32,7 +47,7 @@ enum Kern {
         return true
     }
 
-    private nonisolated static func ueberDienst(_ args: [String]) -> [String: Any]? {
+    private func ueberDienst(_ args: [String]) -> [String: Any]? {
         guard args.count >= 3 else { return nil }
         if dienst == nil || !dienst!.p.isRunning { beendeDienst(); guard starte() else { return nil } }
         var job: [String: Any] = ["cmd": args[0], "md": args[1], "out": args[2]]
@@ -51,9 +66,9 @@ enum Kern {
         return (try? JSONSerialization.jsonObject(with: zeile)) as? [String: Any]
     }
 
-    private nonisolated static func einzeln(_ args: [String]) -> [String: Any] {
+    private func einzeln(_ args: [String]) -> [String: Any] {
         let p = Process()
-        p.executableURL = programm
+        p.executableURL = Kern.programm
         p.arguments = args
         let o = Pipe()
         p.standardOutput = o
