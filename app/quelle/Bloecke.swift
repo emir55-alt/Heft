@@ -247,7 +247,7 @@ extension Textansicht {
 
     override func mouseMoved(with e: NSEvent) {
         super.mouseMoved(with: e)
-        guard bz.quelle == nil else { return }
+        guard bz.quelle == nil, gestaltung.bis == .max else { return }
         let p = convert(e.locationInWindow, from: nil)
         setzeCodeHover(codeBlock(bei: p)?.location)
         setzeHover(p.x < textContainerOrigin.x - 40 || p.x > bounds.width - textContainerOrigin.x + 20 ? nil : blockIndex(bei: p.y))

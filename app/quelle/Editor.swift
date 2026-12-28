@@ -81,7 +81,42 @@ final class Textansicht: NSTextView {
     }
 
     override func keyDown(with e: NSEvent) { Seitenwechsel.offen?(); super.keyDown(with: e) }
-    override func layout() { super.layout(); rahmenNachfuehren(holen: true); rueckPosition(); markeNachfuehren(sofort: true) }
+    /// Den Rest einer großen Seite gestalten, mindestens bis `ziel` oder bis `frist` um ist.
+    func holeNach(ziel: Int = .max, frist: Double = .infinity) {
+        guard gestaltung.bis < ziel, let ts = textStorage else { return }
+        Hervorhebung.weiter(ts, &gestaltung, auswahl: selectedRange(), ziel: ziel, frist: frist)
+        leben.punkte = gestaltung.punkte.count + gestaltung.kaestchen.count
+    }
+
+    /// `rect()` misst beim Zeichnen rund um den sichtbaren Text und ersetzt geschätzte Höhen durch echte. Das hier tun, bevor TextKit die Zeilen
+    /// legt, sonst stehen Punkte, Kästchen und Tabellen nach einem Sprung in einer großen Seite neben ihrem Text.
+    /// Der Rollstand geht mit, damit derselbe Text sichtbar bleibt. Dadurch kann neuer Text in die Nähe kommen: wiederholen, bis nichts mehr wandert.
+    private func beruhige() {
+        guard let lm = textLayoutManager, let cm = lm.textContentManager, let c = enclosingScrollView?.contentView else { return }
+        let start = cm.documentRange.location, len = (string as NSString).length
+        for _ in 0..<4 {
+            let oben = max(0, visibleRect.minY - textContainerOrigin.y)
+            guard let f = lm.textLayoutFragment(for: CGPoint(x: 0, y: oben)) else { return }
+            let anker = f.rangeInElement.location, a = cm.offset(from: start, to: anker)
+            let e = lm.textLayoutFragment(for: CGPoint(x: 0, y: oben + visibleRect.height)).map { cm.offset(from: start, to: $0.rangeInElement.endLocation) } ?? len
+            let vorher = f.layoutFragmentFrame.minY
+            holeNach(ziel: e + 4000)
+            guard let von = cm.location(start, offsetBy: max(0, a - 4000)), let bis = cm.location(start, offsetBy: min(len, max(a, e) + 4000)),
+                  let r = NSTextRange(location: von, end: bis) else { return }
+            lm.ensureLayout(for: r)
+            let d = ((lm.textLayoutFragment(for: anker)?.layoutFragmentFrame.minY ?? vorher) - vorher).rounded()
+            guard d != 0 else { return }
+            c.setBoundsOrigin(NSPoint(x: c.bounds.minX, y: c.bounds.minY + d))
+        }
+    }
+
+    /// Ein Sprung zielt sonst auf geschätzte Höhen und landet ein paar Abschnitte daneben.
+    override func scrollRangeToVisible(_ r: NSRange) {
+        if (string as NSString).length > 20000 { _ = rect(NSRange(location: max(0, r.location - 4000), length: min(r.location, 4000) + r.length)) }
+        super.scrollRangeToVisible(r)
+    }
+
+    override func layout() { beruhige(); super.layout(); holeNach(ziel: NSMaxRange(sichtnah)); rahmenNachfuehren(holen: true); rueckPosition(); markeNachfuehren(sofort: true) }
     override func shouldChangeText(in r: NSRange, replacementString t: String?) -> Bool {
         guard super.shouldChangeText(in: r, replacementString: t) else { return false }
         if t != nil { merkeLage(r) }
@@ -298,7 +333,7 @@ struct Editor: NSViewRepresentable {
             m.ladeBehalten = false
         } else {
             tv.setSelectedRange(NSRange(location: Kopf.bereich(m.text as NSString).map(NSMaxRange) ?? 0, length: 0))
-            c.gestalten()
+            c.gestalten(zuerst: 12000)
             tv.scroll(NSPoint(x: 0, y: -s.contentInsets.top))   // .zero läge um die Höhe der Kopfleiste zu tief
         }
     }
@@ -329,13 +364,14 @@ struct Editor: NSViewRepresentable {
             }
         }
 
-        /// Alles neu gestalten.
-        func gestalten() {
+        /// Alles neu gestalten. `zuerst`: nur etwa so viele Zeichen sofort, den Rest in kleinen Stücken je Bild (1 MB am Stück: 350 ms).
+        func gestalten(zuerst: Int? = nil) {
             guard let tv = ansicht, let ts = tv.textStorage else { return }
             Bilder.ordner = m.seite?.deletingLastPathComponent()
             let a = tv.selectedRange()
-            tv.gestaltung = Hervorhebung.anwenden(ts, auswahl: a)
+            tv.gestaltung = Hervorhebung.anwenden(ts, auswahl: a, zuerst: zuerst)
             gestaltet(tv)
+            if tv.gestaltung.bis != .max { tv.leben.rest.los { [weak tv] _ in tv?.holeNach(frist: 0.003); return tv.map { $0.gestaltung.bis != .max } ?? false } }
         }
 
         /// Nur den Block um `ort` neu gestalten (Ausklappen: in jedem Bild).

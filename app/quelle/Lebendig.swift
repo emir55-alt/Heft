@@ -90,6 +90,7 @@ final class Nachruecker: NSView {
 
 final class Lebenszustand {
     let marke = Schreibmarke()
+    let rest = Antrieb()              // gestaltet eine große Seite nach dem Öffnen fertig
     var lage: (rest: Int, y: CGFloat)?
     var nachruecker: Nachruecker?
     var pop: [Int: Double] = [:]      // Zeichenposition -> Startzeit

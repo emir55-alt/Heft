@@ -12,6 +12,7 @@ struct Gestaltung {
     var hinweise: [Callout] = []      // Callouts und Ausklapp-Blöcke (Bloecke.swift)
     var linien: [NSRange] = []        // Trennlinien "---", als dünne Linie gezeichnet
     var kopfEnde = 0                  // Ende des Kopfes (0 = keiner)
+    var bis = Int.max                 // so weit ist gestaltet (.max = alles), den Rest holt `Hervorhebung.weiter` nach
 }
 
 enum Hervorhebung {
@@ -53,8 +54,9 @@ enum Hervorhebung {
     }
 
     /// Gestaltet nur Attribute. Markdown-Zeichen sind unsichtbar (winzige durchsichtige Schrift), außer im Absatz der Auswahl.
+    /// `zuerst`: nur etwa so viele Zeichen, `Gestaltung.bis` sagt, wie weit es kam.
     @discardableResult
-    static func anwenden(_ ts: NSTextStorage, auswahl: NSRange = NSRange(location: 0, length: 0)) -> Gestaltung {
+    static func anwenden(_ ts: NSTextStorage, auswahl: NSRange = NSRange(location: 0, length: 0), zuerst: Int? = nil) -> Gestaltung {
         var g = Gestaltung()
         let s = ts.string as NSString
         ts.beginEditing()
@@ -71,9 +73,28 @@ enum Hervorhebung {
             }
         }
         g.kopfEnde = pos
-        lauf(ts, s, &g, von: pos, auswahl: auswahl, para: para, mindestens: s.length, stopp: nil, jeZeile: false)
+        if let zuerst, pos + zuerst < s.length {
+            g.bis = lauf(ts, s, &g, von: pos, auswahl: auswahl, para: para, mindestens: pos + zuerst, stopp: { s.character(at: $0) != 0x3E }, jeZeile: false)
+            if g.bis >= s.length { g.bis = .max }
+        } else { lauf(ts, s, &g, von: pos, auswahl: auswahl, para: para, mindestens: s.length, stopp: nil, jeZeile: false) }
         ts.endEditing()
         return g
+    }
+
+    /// Gestaltet hinter `g.bis` weiter, mindestens bis `ziel` oder bis `frist` (Sekunden) um ist. Nie mitten in Code, Zitat, Tabelle oder Bildreihe aufhören.
+    static func weiter(_ ts: NSTextStorage, _ g: inout Gestaltung, auswahl: NSRange, ziel: Int, frist: Double) {
+        let s = ts.string as NSString, schluss = CACurrentMediaTime() + frist
+        let para = s.paragraphRange(for: NSRange(location: min(auswahl.location, s.length), length: 0))
+        ts.beginEditing()
+        while g.bis < min(ziel, s.length), CACurrentMediaTime() < schluss {
+            var n = Gestaltung()
+            let e = lauf(ts, s, &n, von: g.bis, auswahl: auswahl, para: para, mindestens: min(s.length, g.bis + 1000), stopp: { s.character(at: $0) != 0x3E }, jeZeile: false)
+            g.kaestchen += n.kaestchen; g.zitate += n.zitate; g.codebloecke += n.codebloecke; g.bildreihen += n.bildreihen
+            g.punkte += n.punkte; g.tabellen += n.tabellen; g.hinweise += n.hinweise; g.linien += n.linien
+            g.bis = e
+        }
+        if g.bis >= s.length { g.bis = .max }
+        ts.endEditing()
     }
 
     /// Nach einer Textänderung nur den betroffenen Block neu gestalten. `aend` = geänderter Bereich im neuen Text, `delta` = Längenänderung.
@@ -92,7 +113,7 @@ enum Hervorhebung {
         else if altPara.location >= editAltEnde { altOk = altPara.location + delta >= von && NSMaxRange(altPara) + delta <= ende }
         else { altOk = true }
         ts.endEditing()
-        guard altOk && para.location >= von && NSMaxRange(para) <= ende else { return nil }
+        guard altOk && para.location >= von && NSMaxRange(para) <= ende && ende <= r.bis else { return nil }
         teilErfolge += 1
         return (r, para)
     }
@@ -117,9 +138,13 @@ enum Hervorhebung {
         guard altAktiv.location >= kopfEnde, neu.location >= kopfEnde, NSMaxRange(altAktiv) <= s.length else { return nil }
         let para = s.paragraphRange(for: NSRange(location: auswahl.location, length: 0))
         var g = alt
-        ts.beginEditing()
-        for r in [altAktiv, neu] { g = block(ts, s, alt: g, aend: r, delta: 0, auswahl: auswahl, para: para).0 }
-        ts.endEditing()
+        guard max(NSMaxRange(altAktiv), NSMaxRange(neu)) <= alt.bis else { return nil }
+        ts.beginEditing(); defer { ts.endEditing() }
+        for r in [altAktiv, neu] {
+            let (b, _, ende) = block(ts, s, alt: g, aend: r, delta: 0, auswahl: auswahl, para: para)
+            guard ende <= b.bis else { return nil }
+            g = b
+        }
         return g
     }
 
@@ -148,6 +173,7 @@ enum Hervorhebung {
         r.tabellen = mische(alt.tabellen, g.tabellen); r.linien = mische(alt.linien, g.linien)
         r.hinweise = alt.hinweise.filter { NSMaxRange($0.ganz) <= von } + g.hinweise + alt.hinweise.filter { $0.ganz.location >= altEnde }.map { $0.verschoben(delta) }
         r.kopfEnde = alt.kopfEnde
+        r.bis = alt.bis == .max ? .max : alt.bis + delta
         return (r, von, ende)
     }
 
