@@ -92,7 +92,7 @@ Link pages with `[[Page]]`. Rename one and every link follows. The graph shows y
 
 ## Performance
 
-With a page open and nobody typing, Heft uses about **0.3% CPU and 34 MB** of memory. After writing, saving a PDF, searching and opening the graph it sits at about 160 MB. The turning graph is the expensive part, at around 18% of one core.
+With a page open and nobody typing, Heft uses about **0.3% CPU and 37 MB** of memory. Right after typesetting a PDF and flying through the graph it is about 390 MB. More than half of that is Typst, which quits after two minutes without work. The turning graph is the expensive part for the CPU, at around 18% of one core.
 
 The raven doesn't wait either. Longest single pause during each action, version 0.2 against 0.3:
 
@@ -106,7 +106,7 @@ The raven doesn't wait either. Longest single pause during each action, version 
 | Graph with 2,000 pages | 8.9 ms | **3.3 ms** |
 
 - **Live page:** an edit in a 269-page document is painted after about 90 ms. It used to take 1.5 s.
-- **Memory:** 300 MB instead of 858 MB in a test run with 300 pages.
+- **Memory:** 300 MB instead of 858 MB for the app itself in a test run with 300 pages, Typst not counted.
 - **Battery:** the graph slows down when nothing moves and stops when you switch to another app.
 
 Measured on an M5 MacBook on battery. The table compares both versions side by side, median of several rounds; the idle numbers come from a folder with 46 short pages. Not tested on an M1 yet. To keep up with a 120 Hz screen, a pause has to stay under 8.3 ms, so very large notes can still drop a few frames.
