@@ -22,6 +22,6 @@ Bug reports, small fixes and ideas are welcome. English or German, both work.
 ## Good to know about the code
 
 - File names, functions and comments are German. New code can be English, nobody will translate you.
-- `app/quelle/` is the interface (Swift), `app/kern/` the core (Rust). Everything that reads or typesets Markdown belongs in the core.
+- `app/quelle/` is the interface (Swift), `app/kern/` the core (Rust). Everything that typesets belongs in the core.
 - Plain files come first. A feature that needs a database, an account or a network connection won't be merged.
 - Animations are springs, can be interrupted and respect Reduce Motion. See `app/quelle/Bewegung.swift`.
