@@ -17,10 +17,9 @@
   <sub>Free, MIT licensed, macOS 26 on Apple Silicon. Swift and Rust, no Electron.</sub>
 </p>
 
-<p align="center">
-  <a href="bilder/heft.mp4"><img src="bilder/film.png" width="100%" alt="Watch Heft in 29 seconds: type Markdown, insert a table with the slash menu, save the A4 page as a PDF, search with Command K, fly through the graph"></a>
-  <br><sub>29 seconds, with sound. Nobody talks.</sub>
-</p>
+https://github.com/user-attachments/assets/bac2b8d1-5abc-4b33-ba36-d7b38a567797
+
+<p align="center"><sub>29 seconds. Unmute it for the sound, nobody talks.</sub></p>
 
 The page on the right is typeset by [Typst](https://typst.app) every time you pause. What you see there is the PDF you hand in.
 
