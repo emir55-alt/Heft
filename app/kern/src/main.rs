@@ -32,7 +32,12 @@ impl HeftWorld {
             fs
         });
         let main = FileId::new(RootedPath::new(VirtualRoot::Project, VirtualPath::new("/main.typ").unwrap()));
-        Self { library: LazyHash::new(Library::default()), fonts: fs, main, source: Mutex::new(Source::new(main, text)), root: root.to_path_buf() }
+        // Die Quelle des letzten Laufs ändern statt neu lesen: Unverändertes behält seine Spans, Typst setzt nur den Rest neu,
+        // und die Prüfsumme einer unveränderten Seite bleibt gleich (siehe `seiten`)
+        thread_local! { static QUELLE: std::cell::RefCell<Option<Source>> = const { std::cell::RefCell::new(None) } }
+        let source = match QUELLE.take() { Some(mut s) => { s.replace(&text); s } None => Source::new(main, text) };
+        QUELLE.set(Some(source.clone()));
+        Self { library: LazyHash::new(Library::default()), fonts: fs, main, source: Mutex::new(source), root: root.to_path_buf() }
     }
 }
 
@@ -64,6 +69,8 @@ fn setze(md_pfad: &Path, text_aus: Option<&Path>, marken: bool) -> Result<(Paged
     let kopf = if md::beginnt_mit_h1(&text) { String::new() } else { format!("#heading(level: 1)[#{}]\n\n", md::lit(&titel)) };
     let src = format!("{}\n{}\n{}\n{}{}", vorlage::regeln(&v), md::BILD_HELFER, md::MATHE_HELFER, kopf, body);
     let w = HeftWorld::new(&ordner, src);
+    // Sonst wächst Typsts Zwischenspeicher im Dauerprozess mit jeder Vorschau
+    typst::comemo::evict(1);
     match typst::compile::<PagedDocument>(&w).output {
         Ok(d) => Ok((d, v, bloecke)),
         // Sicherheitsnetz: scheitert die Seite mit Formeln, setzen wir sie noch einmal mit allen Formeln als Code
@@ -91,22 +98,46 @@ fn pdf_bytes(d: &PagedDocument) -> Result<Vec<u8>, Fehler> {
     typst_pdf::pdf(d, &typst_pdf::PdfOptions::default()).map_err(|e| Fehler("pdf", format!("{e:?}")))
 }
 
+/// `kennung`: Prüfsumme je Seite. Gleiche Kennung = gleiches Bild, die App behält es dann.
 fn seiten(md: &Path, ordner: &Path, text_aus: Option<&Path>) -> Result<Value, Fehler> {
     let (d, v, bloecke) = setze(md, text_aus, true)?;
+    use image::{codecs::png::{CompressionType, FilterType, PngEncoder}, ImageEncoder};
     std::fs::create_dir_all(ordner).map_err(io)?;
+    let pfade: Vec<PathBuf> = (1..=d.pages().len()).map(|i| ordner.join(format!("seite-{i:03}.png"))).collect();
     for e in std::fs::read_dir(ordner).map_err(io)?.flatten() {
         let n = e.file_name().to_string_lossy().to_string();
-        if n.starts_with("seite-") && n.ends_with(".png") { let _ = std::fs::remove_file(e.path()); }
+        if n.starts_with("seite-") && n.ends_with(".png") && !pfade.contains(&e.path()) { let _ = std::fs::remove_file(e.path()); }
     }
-    let mut dateien = vec![];
-    for (i, s) in d.pages().iter().enumerate() {
-        let png = typst_render::render(s, &typst_render::RenderOptions { pixel_per_pt: 1.5f64.into(), ..Default::default() }).encode_png().map_err(|e| Fehler("png", e.to_string()))?;
-        let p = ordner.join(format!("seite-{:03}.png", i + 1));
-        std::fs::write(&p, png).map_err(io)?;
-        dateien.push(p.to_string_lossy().to_string());
-    }
+    // Beim Tippen ändert sich meist nur eine Seite: die übrigen Bilder des letzten Laufs liegen noch da
+    thread_local! { static GEMALT: std::cell::RefCell<Option<(PathBuf, Vec<u128>)>> = const { std::cell::RefCell::new(None) } }
+    let summen: Vec<u128> = d.pages().iter().map(typst::utils::hash128).collect();
+    let alt = GEMALT.take().filter(|(o, _)| o == ordner).map(|(_, s)| s).unwrap_or_default();
+    let offen: Vec<usize> = (0..pfade.len()).filter(|&i| alt.get(i) != Some(&summen[i]) || !pfade[i].exists()).collect();
+    let male = |i: usize| -> Result<(), Fehler> {
+        let bild = typst_render::render(&d.pages()[i], &typst_render::RenderOptions { pixel_per_pt: 1.5f64.into(), ..Default::default() });
+        let (b, h) = (bild.width(), bild.height());
+        let mut png = vec![];
+        // Schnell gepackt: das Packen war zwei Drittel der ganzen Vorschau
+        PngEncoder::new_with_quality(&mut png, CompressionType::Fast, FilterType::Adaptive)
+            .write_image(&bild.take_demultiplied(), b, h, image::ExtendedColorType::Rgba8).map_err(|e| Fehler("png", e.to_string()))?;
+        std::fs::write(&pfade[i], png).map_err(io)
+    };
+    // Vier Kerne: so viele schnelle hat schon der M1, der Rest bleibt der Oberfläche
+    let naechste = std::sync::atomic::AtomicUsize::new(0);
+    let arbeite = || -> Result<(), Fehler> {
+        while let Some(&i) = offen.get(naechste.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { male(i)?; }
+        Ok(())
+    };
+    std::thread::scope(|s| {
+        let helfer: Vec<_> = (1..offen.len().min(4)).map(|_| s.spawn(arbeite)).collect();
+        let selbst = arbeite();
+        helfer.into_iter().fold(selbst, |r, h| r.and(h.join().unwrap_or_else(|_| Err(Fehler("png", "Seite ließ sich nicht malen".into())))))
+    })?;
+    let kennung: Vec<String> = summen.iter().map(|s| format!("{s:032x}")).collect();
+    GEMALT.set(Some((ordner.to_path_buf(), summen)));
+    let dateien: Vec<_> = pfade.iter().map(|p| p.to_string_lossy()).collect();
     let bl = block_positionen(&d, &v, &bloecke);
-    Ok(json!({"ok": true, "bloecke": bl, "seiten": dateien.len(), "dateien": dateien, "format": "A4", "schrift": v.text.schrift, "groesse": v.text.groesse, "zeilenabstand": v.text.zeilenabstand}))
+    Ok(json!({"ok": true, "bloecke": bl, "seiten": dateien.len(), "dateien": dateien, "kennung": kennung, "format": "A4", "schrift": v.text.schrift, "groesse": v.text.groesse, "zeilenabstand": v.text.zeilenabstand}))
 }
 
 /// "2.5cm" / "12pt" / "5mm" / "1in" in Punkt.
@@ -318,6 +349,32 @@ mod tests {
         let z: Vec<Value> = String::from_utf8(aus).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
         assert_eq!(z.len(), 2);
         assert!(z.iter().all(|r| r["ok"] == true), "{z:?}");
+    }
+
+    /// Zweiter Lauf malt nur die geänderte Seite neu, und das Ergebnis ist dasselbe wie frisch gemalt.
+    #[test]
+    fn seiten_malt_nur_geaendertes_neu() {
+        let d = std::env::temp_dir().join(format!("heft-test-teil-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (f, aus, frisch) = (d.join("a.md"), d.join("png"), d.join("frisch"));
+        let absatz = "Ein langer Absatz mit genug Wörtern, damit er mehrere Zeilen füllt und die Seite voll wird.\n\n".repeat(120);
+        std::fs::write(&f, format!("# A\n\n{absatz}Ende\n")).unwrap();
+        let a = seiten(&f, &aus, None).ok().unwrap();
+        let n = a["seiten"].as_u64().unwrap() as usize;
+        assert!(n > 2);
+        let zeit = |i: usize| std::fs::metadata(aus.join(format!("seite-{i:03}.png"))).unwrap().modified().unwrap();
+        let (erste, letzte) = (zeit(1), zeit(n));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&f, format!("# A\n\n{absatz}Schluss\n")).unwrap();
+        let b = seiten(&f, &aus, None).ok().unwrap();
+        assert_eq!((zeit(1) == erste, zeit(n) == letzte), (true, false));
+        assert_eq!((a["kennung"][0] == b["kennung"][0], a["kennung"][n - 1] == b["kennung"][n - 1]), (true, false));
+        seiten(&f, &frisch, None).ok().unwrap();
+        for i in 1..=n {
+            let p = format!("seite-{i:03}.png");
+            assert_eq!(std::fs::read(aus.join(&p)).unwrap(), std::fs::read(frisch.join(&p)).unwrap(), "{p}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
 
