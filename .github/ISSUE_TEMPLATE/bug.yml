@@ -1,0 +1,24 @@
+name: Something is broken
+description: Heft crashes, looks wrong or does the wrong thing
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Markdown that breaks it
+      description: As short as possible. Please don't paste private notes.
+      render: markdown
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: Heft (select it in Finder and press Command I), macOS and your Mac
+      placeholder: Heft 0.3, macOS 26.5, M2 Air
+    validations:
+      required: true
