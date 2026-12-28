@@ -119,7 +119,8 @@ enum Slash {
         if verweis, c + 2 <= s.length, s.substring(with: NSRange(location: c, length: 2)) == "]]" { r.length += 2 }
         let zeilenanfang = start == 0 || s.character(at: start - 1) == 0x0A
         // Tabelle ganz oben: Leerzeile davor, TextKit ignoriert den Abstand vor dem ersten Absatz (sonst Raster über dem Titel)
-        let neu = (e.zeile && !zeilenanfang || r.location == 0 && (e.name == "Tabelle" || e.name == "Code-Block") ? "\n" : "") + e.md
+        let neu = (e.zeile && !zeilenanfang || r.location == 0 && (e.name == "Tabelle" || e.name == "Code-Block") ? "\n" : "")
+            + (UI.s.englisch ? e.md.replacingOccurrences(of: "[!hinweis]", with: "[!note]") : e.md)   // Obsidian kennt "hinweis" nicht
         schliesse()
         if e.name == "Bild", let t = tv as? Textansicht {
             if tv.shouldChangeText(in: r, replacementString: "") { tv.replaceCharacters(in: r, with: ""); tv.didChangeText() }

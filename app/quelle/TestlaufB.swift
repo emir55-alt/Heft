@@ -43,6 +43,11 @@ enum TestlaufB {
             pruefe("Seitenumbruch gefunden", Slash.treffer.map(\.name) == ["Seitenumbruch"])
             _ = Slash.taste(36)
             pruefe("Seitenumbruch als eigene Zeile", tv.string.hasSuffix("\n<!-- seitenumbruch -->\n\n"))
+            for (en, typ) in [(true, "note"), (false, "hinweis")] {
+                UI.s.englisch = en; tv.insertText("/callout", replacementRange: tv.selectedRange()); _ = Slash.taste(36)
+                pruefe("Callout auf \(en ? "Englisch" : "Deutsch") schreibt [!\(typ)]", tv.string.hasSuffix("\n> [!\(typ)] "))
+                tv.insertText("\n\n", replacementRange: tv.selectedRange())
+            }
             tv.insertText("\n/", replacementRange: tv.selectedRange())
             tv.insertText("form", replacementRange: tv.selectedRange())
             pruefe("Formel gefunden", Slash.treffer.map(\.name) == ["Formel"])
