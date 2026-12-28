@@ -80,9 +80,11 @@ final class Abbild: NSView { override func hitTest(_ p: NSPoint) -> NSView? { ni
 /// Die alte Seite schiebt sich als Abbild hinaus, die neue kommt aus der Gegenrichtung nach. Richtung wie in der Seitenleiste.
 enum Seitenwechsel {
     private static weak var alt: NSView?
-    static func los(_ s: NSScrollView, richtung: Int) {
+    private(set) static var offen: (() -> Void)?   // die neue Seite fehlt noch: ein Tastendruck setzt sie sofort ein, sonst ginge er in die alte
+    /// `setze` füllt die neue Seite erst, wenn das Abbild auf dem Bildschirm ist: die Bewegung beginnt sofort, das Gestalten läuft hinter ihr.
+    static func los(_ s: NSScrollView, richtung: Int, setze: @escaping () -> Void) {
         alt?.removeFromSuperview()
-        guard let dach = s.superview, let rep = s.bitmapImageRepForCachingDisplay(in: s.bounds) else { return }
+        guard let dach = s.superview, let rep = s.bitmapImageRepForCachingDisplay(in: s.bounds) else { setze(); return }
         s.cacheDisplay(in: s.bounds, to: rep)
         let b = Abbild(frame: s.frame); b.wantsLayer = true; b.layer?.contents = rep.cgImage
         dach.addSubview(b, positioned: .above, relativeTo: s); alt = b
@@ -98,9 +100,20 @@ enum Seitenwechsel {
             l?.add(a, forKey: "wechselSchub")
         }
         b.alphaValue = 0
-        blende(b.layer, 1, 0, ab: 0, 0.16); blende(s.layer, 0, 1, ab: 0.04, 0.14)
-        if !still { schiebe(b.layer, Bewegung.zuF, 0, -v); schiebe(s.layer, Bewegung.gleitF, v, 0) }
+        blende(b.layer, 1, 0, ab: 0, 0.16); blende(s.layer, 0, 0, ab: 0, 5)   // bleibt aus, bis der neue Text steht
+        if !still { schiebe(b.layer, Bewegung.zuF, 0, -v) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak b] in b?.removeFromSuperview() }
+        var bilder = 0
+        func neu() {
+            guard bilder < 2 else { return }
+            bilder = 2; offen = nil; setze()
+            blende(s.layer, 0, 1, ab: 0, 0.14)
+            if !still { schiebe(s.layer, Bewegung.gleitF, v, 0) }
+        }
+        offen = neu
+        // Der erste Takt kann noch vor dem Abschicken dieses Bildes kommen, der zweite nicht
+        _ = Bildtakt { _ in if bilder == 0 { bilder = 1; return true }; neu(); return false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { neu() }   // Bildschirm aus oder abgezogen: es kommt kein Takt
     }
 }
 
@@ -129,6 +142,7 @@ enum Wipe {
         return Double(n) / Double(max(t, 1))
     }
 
+    /// Ohne Grund dahinter: den malt die Ebene, die das Bild zeigt.
     static func schnappschuss(_ win: NSWindow) -> CGImage? {
         guard let cv = win.contentView, let rep = cv.bitmapImageRepForCachingDisplay(in: cv.bounds) else { return nil }
         // Schatten rechnet cacheDisplay auf der CPU (Fenster in voller Größe: 0,6 bis 1 s Stillstand). Werte stehen vor dem nächsten Bild wieder, sichtbar ändert sich nichts.
@@ -147,17 +161,14 @@ enum Wipe {
         for (l, f) in filter { l.filters = f }
         for l in symbole { l.masksToBounds = false }
         CATransaction.commit()
-        guard let cg = rep.cgImage, let c = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0, space: cg.colorSpace ?? CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)   // Farbraum des Fensters: jeder andere kostet zweimal Umrechnen (0,1 s)
-              else { return rep.cgImage }
-        c.setFillColor(Farbe.cg(Farbe.grund)); c.fill(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
-        c.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
-        return c.makeImage()
+        return rep.cgImage
     }
 
     static func los(_ win: NSWindow, mitte punkt: CGPoint, wechsel: () -> Void) {
         offen?.removeFromSuperview(); ring?.removeFromSuperview()
         guard let cv = win.contentView, let rahmen = cv.superview, let bild = schnappschuss(win) else { wechsel(); return }
         let alt = Abbild(frame: cv.frame); alt.wantsLayer = true
+        alt.layer?.backgroundColor = Farbe.cg(Farbe.grund)   // vor `wechsel`, also noch die alte Farbe
         alt.layer?.contents = bild; alt.layer?.contentsGravity = .resize; alt.layer?.contentsScale = win.backingScaleFactor
         rahmen.addSubview(alt, positioned: .above, relativeTo: cv); offen = alt
         wechsel()

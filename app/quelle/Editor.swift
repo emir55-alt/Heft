@@ -78,6 +78,7 @@ final class Textansicht: NSTextView {
         rect(r).map { NSRect(x: $0.minX + ($0.width - 16) / 2 - 2, y: $0.midY - 8, width: 16, height: 16) }
     }
 
+    override func keyDown(with e: NSEvent) { Seitenwechsel.offen?(); super.keyDown(with: e) }
     override func layout() { super.layout(); rahmenNachfuehren(); rueckPosition(); markeNachfuehren(sofort: true) }
     override func shouldChangeText(in r: NSRange, replacementString t: String?) -> Bool {
         guard super.shouldChangeText(in: r, replacementString: t) else { return false }
@@ -260,11 +261,17 @@ struct Editor: NSViewRepresentable {
     func updateNSView(_ s: NSScrollView, context: Context) {
         let c = context.coordinator
         if c.modus != m.modus || c.leisteZu != leisteZu { c.modus = m.modus; c.leisteZu = leisteZu; (s as? Rolle)?.umbruchMerken() }
-        guard let tv = c.ansicht, c.ladeId != m.ladeId else { return }
+        guard let tv = c.ansicht, c.ladeId != m.ladeId, c.geplant != m.ladeId else { return }
         let wechsel = c.ladeId >= 0
-        c.ladeId = m.ladeId
         tv.leben.lage = nil; tv.leben.nachruecker?.removeFromSuperview(); tv.leben.nachruecker = nil
-        if wechsel, !m.ladeBehalten { Seitenwechsel.los(s, richtung: m.richtung) }
+        guard wechsel, !m.ladeBehalten else { setze(s, tv, c); return }
+        // Bis dahin ist c.ladeId != m.ladeId: `textDidChange` schreibt den alten Text nicht in die neue Datei
+        c.geplant = m.ladeId
+        Seitenwechsel.los(s, richtung: m.richtung) { if c.ladeId != m.ladeId { setze(s, tv, c) } }
+    }
+
+    private func setze(_ s: NSScrollView, _ tv: Textansicht, _ c: Koordinator) {
+        c.ladeId = m.ladeId; c.geplant = -1
         Bilder.cache.removeAll(); tv.gewaehlt = nil
         tv.umleiten = false; c.setztText = true; defer { tv.umleiten = true; c.setztText = false; tv.markeNachfuehren() }
         let alt = tv.selectedRange().location, oben = s.contentView.bounds.origin
@@ -289,6 +296,7 @@ struct Editor: NSViewRepresentable {
         let m: Heft
         weak var ansicht: Textansicht?
         var ladeId = -1
+        var geplant = -1        // diese Seite wird nach dem nächsten Bild eingesetzt (Seitenwechsel.los)
         var setztText = false   // neue Seite wird eingesetzt: updateNSView gestaltet danach genau einmal
         lazy var modus = m.modus
         var leisteZu = false
