@@ -56,6 +56,7 @@ final class Testlauf {
         _ = await bis(15) { !m.vorschau.bilder.isEmpty }
         await warte(1)
         bild("seiten.png")
+        print((m.aktuelleSeite == 2 ? "OK    " : "FEHLER ") + "Vorschau rollt beim Öffnen zur Seite mit dem Cursor")
         print("seiten: \(m.vorschau.bilder.count), fehler: \(m.vorschau.fehler ?? "-")")
     }
 

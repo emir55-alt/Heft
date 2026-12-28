@@ -6,18 +6,9 @@ enum Modus { case schreiben, seiten, graph }
 enum PdfStand { case ruhe, laeuft, fertig }
 
 struct Vorschau {
-    var bilder: [NSImage] = []
+    var bilder: [A4Seite] = []
     var schrift = "", groesse = "", zeilenabstand = 1.0
     var fehler: String?
-}
-
-/// NSImage entpackt das PNG sonst erst beim ersten Zeichnen, also auf dem Hauptthread mitten im Wechsel zu den Seiten.
-nonisolated func entpackt(_ b: NSImage) -> NSImage {
-    guard let cg = b.cgImage(forProposedRect: nil, context: nil, hints: nil), let f = cg.colorSpace, f.model == .rgb,
-          let c = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0, space: f,
-                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return b }
-    c.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
-    return c.makeImage().map { NSImage(cgImage: $0, size: b.size) } ?? b
 }
 
 final class Heft: ObservableObject {
@@ -492,6 +483,7 @@ final class Heft: ObservableObject {
         vorschauTimer = Timer.scheduledTimer(withTimeInterval: sofort ? 0 : 0.3, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.vorschauLaufen() } }
     }
 
+    private nonisolated static let vorschauReihe = DispatchQueue(label: "heft.vorschau", qos: .userInitiated)
     private func vorschauLaufen() {
         guard let s = seite else { return }
         // Mermaid-Diagramme zuerst in den Cache rendern, dann dieselbe Vorschau noch einmal
@@ -501,16 +493,32 @@ final class Heft: ObservableObject {
         if vorschau.bilder.isEmpty { laedt = true; ladeStart = CACurrentMediaTime() }
         let datei = tmp.appendingPathComponent("text.md"), png = tmp.appendingPathComponent("seiten")
         do { try Data(text.utf8).write(to: datei) } catch { return }
-        Task.detached {
+        // Unveränderte Seiten (gleiche Kennung) bleiben, wie sie sind; geänderte im Blick kommen fertig entpackt an, damit nichts aufblitzt
+        let alt = Dictionary(vorschau.bilder.map { ($0.kennung, $0) }, uniquingKeysWith: { a, _ in a })
+        let bekannt = Set(alt.keys), hier = aktuelleSeite - 1, raum = NSApp.mainWindow?.colorSpace?.cgColorSpace ?? NSScreen.main?.colorSpace?.cgColorSpace
+        // Setzen und Lesen in einem Zug, eins nach dem anderen: sonst liest ein Lauf Seiten, die der nächste gerade überschreibt
+        Self.vorschauReihe.async {
+            guard DispatchQueue.main.sync(execute: { mein == self.lauf }) else { return }   // inzwischen überholt
             let r = Kern.rufe(["seiten", s.path, png.path, "--text", datei.path])
-            let bilder = ((r["dateien"] as? [String]) ?? []).compactMap { p in (try? Data(contentsOf: URL(fileURLWithPath: p))).flatMap { NSImage(data: $0) }.map(entpackt) }
-            await MainActor.run {
+            let kennung = r["kennung"] as? [String] ?? [], bloecke = Markierung.liste(r)
+            let neu = zip(kennung, r["dateien"] as? [String] ?? []).enumerated().compactMap { i, x -> (String, Data, CGImage?)? in
+                guard !bekannt.contains(x.0) else { return nil }
+                let d = (try? Data(contentsOf: URL(fileURLWithPath: x.1))) ?? Data()
+                return (x.0, d, abs(i - hier) < 2 ? A4Seite.entpackt(d, raum) : nil)
+            }
+            Task { @MainActor in
                 guard mein == self.lauf else { return }
-                var v = Vorschau(bilder: bilder)
+                var blaetter = alt
+                for (k, d, b) in neu {   // ohne Kennung, wenn nicht lesbar: der nächste Lauf holt sie neu
+                    let s = A4Seite(d.isEmpty ? "" : k, d); s.bild = b; blaetter[k] = s
+                }
+                var v = Vorschau(bilder: kennung.compactMap { blaetter[$0] })
                 if r["ok"] as? Bool == true {
                     v.schrift = r["schrift"] as? String ?? ""; v.groesse = r["groesse"] as? String ?? ""; v.zeilenabstand = r["zeilenabstand"] as? Double ?? 1
+                    Markierung.eins.bloecke = bloecke
                 } else { v.fehler = r["error"] as? String ?? T("Setzen fehlgeschlagen.", "Layout failed.") ; v.bilder = self.vorschau.bilder }
                 self.vorschau = v
+                Markierung.eins.geaendert?()
                 let rest = max(0, 0.25 - (CACurrentMediaTime() - self.ladeStart))
                 if self.laedt { DispatchQueue.main.asyncAfter(deadline: .now() + rest) { if mein == self.lauf { withAnimation(Bewegung.ueber) { self.laedt = false } } } }
                 if self.aktuelleSeite > max(v.bilder.count, 1) { self.aktuelleSeite = 1 }
