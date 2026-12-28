@@ -110,6 +110,7 @@ final class BlockZustand {
     var quelle: Int?
     var slot: Int?
     var hash = 0, kopfEnde = -1
+    var frisch = false, laenge = -1        // `liste` passt noch zu Text und Gestaltung: ohne neuen Hash über den ganzen Text
     var liste: [NSRange] = []
     var rueck: Rueckverweise?
     var flug: NSView?
@@ -122,6 +123,9 @@ extension Textansicht {
     // MARK: Blöcke
 
     func bloecke() -> [NSRange] {
+        let len = (string as NSString).length
+        if bz.frisch, bz.laenge == len { return bz.liste }
+        bz.frisch = true; bz.laenge = len
         var hs = Hasher(); hs.combine(string); hs.combine(gestaltung.codebloecke.map { $0.location ^ $0.length }); hs.combine(gestaltung.tabellen.map { $0.location ^ $0.length }); hs.combine(gestaltung.kopfEnde)
         let h = hs.finalize()
         if h != bz.hash || bz.kopfEnde != gestaltung.kopfEnde { bz.liste = Bloecke.zerlege(string as NSString, gestaltung); bz.hash = h; bz.kopfEnde = gestaltung.kopfEnde }
@@ -272,7 +276,8 @@ extension Textansicht {
     func codeBlock(bei p: NSPoint) -> NSRange? {
         let s = string as NSString, x0 = textContainerOrigin.x
         guard p.x >= x0, p.x <= bounds.width - x0 else { return nil }
-        return gestaltung.codebloecke.first { NSMaxRange($0) <= s.length && (rect($0).map { p.y >= $0.minY - 4 && p.y <= $0.maxY + 4 } ?? false) }
+        let nah = sichtnah
+        return gestaltung.codebloecke.first { NSMaxRange($0) <= s.length && nah.trifft($0) && (rect($0).map { p.y >= $0.minY - 4 && p.y <= $0.maxY + 4 } ?? false) }
     }
 
     /// Knopf oben rechts im Block, links neben dem Sprachetikett.
@@ -296,7 +301,8 @@ extension Textansicht {
     }
 
     func kopierKlick(_ p: NSPoint) -> Bool {
-        guard let c = gestaltung.codebloecke.first(where: { kopierSichtbar($0) && (kopierRect($0)?.insetBy(dx: -4, dy: -4).contains(p) ?? false) }) else { return false }
+        let nah = sichtnah
+        guard let c = gestaltung.codebloecke.first(where: { nah.trifft($0) && kopierSichtbar($0) && (kopierRect($0)?.insetBy(dx: -4, dy: -4).contains(p) ?? false) }) else { return false }
         kopiere(c)
         return true
     }
@@ -352,8 +358,8 @@ extension Textansicht {
     // MARK: Hinweise und Ausklappen
 
     func hinweisKlick(_ p: NSPoint) -> Bool {
-        let s = string as NSString
-        for h in gestaltung.hinweise where h.toggle && NSMaxRange(h.ganz) <= s.length {
+        let s = string as NSString, nah = sichtnah
+        for h in gestaltung.hinweise where h.toggle && NSMaxRange(h.ganz) <= s.length && nah.trifft(h.kopf) {
             guard let r = rect(h.kopf) else { continue }
             if p.x >= textContainerOrigin.x, p.x <= textContainerOrigin.x + 60, p.y >= r.minY - 4, p.y <= r.maxY + 4 { klappe(h); return true }
         }

@@ -105,9 +105,9 @@ extension Textansicht {
     /// Rahmen aller Bilder in Ansichtskoordinaten (tv ist flipped).
     func bildrahmen() -> [(e: BildElement, rahmen: NSRect, m: BildMass)] {
         var aus: [(BildElement, NSRect, BildMass)] = []
-        let len = (string as NSString).length
+        let len = (string as NSString).length, nah = sichtnah
         for r in gestaltung.bildreihen {
-            guard let ersteZeile = r.elemente.first?.zeile, NSMaxRange(ersteZeile) <= len, let z = rect(ersteZeile) else { continue }
+            guard let ersteZeile = r.elemente.first?.zeile, NSMaxRange(ersteZeile) <= len, nah.trifft(ersteZeile), let z = rect(ersteZeile) else { continue }
             let m = Bilder.mass(r)
             let gesamt = m.b.reduce(0, +) + Bilder.luecke * CGFloat(m.b.count - 1)
             var x = textContainerOrigin.x + textContainer!.lineFragmentPadding + (Bilder.breite - gesamt) / 2

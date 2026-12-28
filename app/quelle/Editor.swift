@@ -34,7 +34,7 @@ final class Textansicht: NSTextView {
         setSelectedRange(NSRange(location: r.location + n, length: r.length))
     }
 
-    var gestaltung = Gestaltung()
+    var gestaltung = Gestaltung() { didSet { bz.frisch = false } }
     static let spalte: CGFloat = 680
     static let kopfhoehe: CGFloat = 112
     var kopfansicht: NSView?   // Titel und Eigenschaften über dem Text, scrollt mit
@@ -85,6 +85,7 @@ final class Textansicht: NSTextView {
     override func shouldChangeText(in r: NSRange, replacementString t: String?) -> Bool {
         guard super.shouldChangeText(in: r, replacementString: t) else { return false }
         if t != nil { merkeLage(r) }
+        setzeHover(nil)   // der Griff rechnete sonst je Taste alle Blöcke neu aus; er kommt mit der nächsten Mausbewegung wieder
         return true
     }
     var ohneSeite: ((String) -> Bool)?   // Tippen ohne offene Seite öffnet das Blatt
@@ -146,16 +147,22 @@ final class Textansicht: NSTextView {
 
     override func mouseDown(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil)
-        let s = string as NSString
-        for k in gestaltung.kaestchen where NSMaxRange(k) <= s.length {
-            if let b = kasten(k), b.insetBy(dx: -4, dy: -4).contains(p) { umschalten(k); return }
-        }
+        if kastenKlick(p) { return }
         if kopierKlick(p) { return }
         if griffDown(p) { return }
         if hinweisKlick(p) { return }
         if bildKlick(p) { return }
         if verweisKlick(p, cmd: e.modifierFlags.contains(.command)) { return }
         super.mouseDown(with: e)
+    }
+
+    func kastenKlick(_ p: NSPoint) -> Bool {
+        let s = string as NSString
+        let nah = sichtnah
+        for k in gestaltung.kaestchen where NSMaxRange(k) <= s.length && nah.trifft(k) {
+            if let b = kasten(k), b.insetBy(dx: -4, dy: -4).contains(p) { umschalten(k); return true }
+        }
+        return false
     }
 
     @objc func fensterWechsel() { markeNachfuehren() }
@@ -278,6 +285,7 @@ struct Editor: NSViewRepresentable {
         Bilder.cache.removeAll(); tv.gewaehlt = nil
         tv.umleiten = false; c.setztText = true; defer { tv.umleiten = true; c.setztText = false; tv.markeNachfuehren() }
         let alt = tv.selectedRange().location, oben = s.contentView.bounds.origin
+        tv.setzeHover(nil)
         tv.string = m.text
         tv.undoManager?.removeAllActions()
         let len = (m.text as NSString).length
