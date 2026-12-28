@@ -368,7 +368,12 @@ extension Textansicht {
         if !Bewegung.still { Hinweise.anim[ort] = (von, 1 - von, CACurrentMediaTime(), f) }
         if shouldChangeText(in: h.zeichen, replacementString: h.offen ? "-" : "+") { replaceCharacters(in: h.zeichen, with: h.offen ? "-" : "+"); didChangeText() }
         guard !Bewegung.still else { return }
-        Bewegung.takte(dauer, { [weak self] _ in self?.neuGestalten?() }, fertig: { [weak self] in Hinweise.anim[ort] = nil; self?.neuGestalten?() })
+        let laenge = (string as NSString).length
+        Bewegung.takte(dauer, { [weak self] _ in self?.neuGestaltenUm?(ort) }, fertig: { [weak self] in
+            guard let self else { return }
+            Hinweise.anim[ort] = nil
+            if (self.string as NSString).length == laenge { self.neuGestaltenUm?(ort) } else { self.neuGestalten?() }   // währenddessen getippt: `ort` stimmt vielleicht nicht mehr
+        })
     }
 
     // MARK: Zeichnen

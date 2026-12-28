@@ -41,6 +41,7 @@ final class Textansicht: NSTextView {
     weak var modell: Heft?
     var gewaehlt: Int?         // Zeilenanfang des gewählten Bildes
     var neuGestalten: (() -> Void)?
+    var neuGestaltenUm: ((Int) -> Void)?
     var tabellenAnsichten: [TabellenAnsicht] = []
     let bz = BlockZustand()
     let leben = Lebenszustand()
@@ -240,6 +241,7 @@ struct Editor: NSViewRepresentable {
         tv.modell = m
         tv.registerForDraggedTypes(tv.registeredDraggedTypes + [.fileURL])
         tv.neuGestalten = { [weak c = context.coordinator] in c?.gestalten() }
+        tv.neuGestaltenUm = { [weak c = context.coordinator] in c?.gestalte(um: $0) }
         let kopf = NSHostingView(rootView: Eigenschaftenzeile(m: m))
         kopf.autoresizingMask = []
         kopf.safeAreaRegions = []; kopf.sizingOptions = []   // sonst setzt jeder Rollschritt über den Randabstand das ganze Fenster neu
@@ -326,6 +328,13 @@ struct Editor: NSViewRepresentable {
             let a = tv.selectedRange()
             tv.gestaltung = Hervorhebung.anwenden(ts, auswahl: a)
             gestaltet(tv)
+        }
+
+        /// Nur den Block um `ort` neu gestalten (Ausklappen: in jedem Bild).
+        func gestalte(um ort: Int) {
+            guard let tv = ansicht, ort <= (tv.string as NSString).length else { return }
+            altAktiv = (tv.string as NSString).paragraphRange(for: NSRange(location: ort, length: 0))
+            verschiebe()
         }
 
         private func gestaltet(_ tv: Textansicht) {
