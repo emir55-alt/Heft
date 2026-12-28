@@ -336,13 +336,20 @@ final class Heft: ObservableObject {
         code = nil
         guard let daten = try? Data(contentsOf: url), let t = String(data: daten, encoding: .utf8) else { meldung = rettung ?? T("„\(url.lastPathComponent)“ lässt sich nicht lesen.", "“\(url.lastPathComponent)” cannot be read."); return }
         meldung = rettung ?? hinweis
-        let reihe = Self.seitenFolge(baum).map { $0.url.resolvingSymlinksInPath() }
-        if let a = seite.flatMap({ reihe.firstIndex(of: $0.resolvingSymlinksInPath()) }), let b = reihe.firstIndex(of: url.resolvingSymlinksInPath()) { richtung = b < a ? -1 : 1 } else { richtung = 1 }
+        let reihe = Self.seitenFolge(baum)
+        if let a = seite.flatMap({ Self.stelle($0, reihe) }), let b = Self.stelle(url, reihe) { richtung = b < a ? -1 : 1 } else { richtung = 1 }
         folge(url)
         seite = url; (text, crlf) = Sichern.lf(t); ladeBehalten = false; ladeId += 1; ungesichert = false
         verwaist = false; konfliktZiel = nil; stand = (datum(url), daten)
         eigenschaftenLesen()
         vorschauPlanen(sofort: true)
+    }
+
+    /// Stelle einer Seite in der Liste. Symlinks erst auflösen, wenn der Pfad so nicht vorkommt: bei 2000 Seiten kostet das fast ein ganzes Bild je Taste.
+    private static func stelle(_ u: URL, _ l: [Knoten]) -> Int? {
+        if let i = l.firstIndex(where: { $0.url.path == u.path }) { return i }
+        let ziel = u.resolvingSymlinksInPath()
+        return l.firstIndex { $0.url.resolvingSymlinksInPath() == ziel }
     }
 
     /// Ziel und offenes Fach folgen dem, was geöffnet wird.
@@ -397,8 +404,7 @@ final class Heft: ObservableObject {
         let f = offen.map { fach(von: $0) } ?? fachOffen ?? Self.fach(ziel)
         let l = Self.seitenFolge(f.isEmpty ? baum.filter { !$0.ordner } : kinder(f) ?? [])
         guard !l.isEmpty else { return }
-        let jetzt = offen?.resolvingSymlinksInPath()
-        let i = l.firstIndex { $0.url.resolvingSymlinksInPath() == jetzt }
+        let i = offen.flatMap { Self.stelle($0, l) }
         let neu = i.map { max(0, min(l.count - 1, $0 + d)) } ?? (d > 0 ? 0 : l.count - 1)
         if neu != i { oeffne(l[neu].url) }
     }
