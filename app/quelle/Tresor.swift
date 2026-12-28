@@ -30,13 +30,13 @@ nonisolated enum Tresor {
     // Tests schreiben in die Seite: ohne HEFT_ROOT nie ~/Heft, sondern ein frischer Wegwerf-Ordner.
     static let testWurzel = FileManager.default.temporaryDirectory.appendingPathComponent("heft-test-\(UUID().uuidString)")
 
-    /// Legt den Tresor an und, nur wenn es Deutsch/ noch nicht gibt, den Beispielordner. Überschreibt nie etwas.
+    /// Legt den Tresor an und, nur wenn er leer ist, den Beispielordner: In einen fremden Ordner (Obsidian) gehört nichts von uns.
     static func anlegen() {
         let fm = FileManager.default
         try? fm.createDirectory(at: wurzel, withIntermediateDirectories: true)
-        let deutsch = wurzel.appendingPathComponent("Deutsch")
-        guard !fm.fileExists(atPath: deutsch.path), let res = Bundle.main.resourceURL?.appendingPathComponent("beispiel") else { return }
-        try? fm.copyItem(at: res, to: deutsch)
+        guard let inhalt = try? fm.contentsOfDirectory(atPath: wurzel.path), inhalt.allSatisfy({ $0 == ".DS_Store" }),
+              let res = Bundle.main.resourceURL?.appendingPathComponent("beispiel") else { return }
+        try? fm.copyItem(at: res, to: wurzel.appendingPathComponent("Deutsch"))
     }
 
     enum Namensfehler { case leer, zeichen, vorhanden }
