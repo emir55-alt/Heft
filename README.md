@@ -74,6 +74,25 @@ Link pages with `[[Page]]`. Rename one and every link follows. The graph shows y
 - **JSON output** from `heft-kern`, so scripts and AI assistants can read the vault.
 - English and German, light and dark, up to 120 Hz.
 
+## Performance
+
+The raven doesn't wait. Longest single pause during each action, version 0.2 against 0.3:
+
+| | 0.2 | 0.3 |
+|---|---|---|
+| Open a 1 MB note | 953 ms | **40 ms** |
+| Type in it | 75 ms | **22 ms** |
+| Scroll through it | 72 ms | **16 ms** |
+| Open a 250 kB note | 236 ms | **35 ms** |
+| Switch from Write to Pages | 198 ms | **35 ms** |
+| Graph with 2,000 pages | 8.9 ms | **3.3 ms** |
+
+- **Live page:** an edit in a 269-page document is painted after about 90 ms. It used to take 1.5 s.
+- **Memory:** 300 MB instead of 858 MB in a test run with 300 pages.
+- **Battery:** the graph slows down when nothing moves and stops while Heft is in the background.
+
+Measured on an M5 MacBook on battery, both versions side by side, median of several rounds. Not tested on an M1 yet. To keep up with a 120 Hz screen, a pause has to stay under 8.3 ms, so very large notes can still drop a few frames.
+
 ## Keyboard
 
 | Keys | What happens |
