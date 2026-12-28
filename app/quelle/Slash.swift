@@ -47,6 +47,7 @@ enum Slash {
     static var gewaehlt = false           // mit ↑/↓/Tab selbst ausgesucht
     static var abgelehnt = -1             // mit Esc geschlossener "/"
     static var menue: NSView?
+    private static var auf = 0.0   // seit wann das Menü offen ist
     static var monitor: Any?
     static var mausMonitor: Any?
     static var selBeobachter: Any?
@@ -160,11 +161,13 @@ enum Slash {
                 MainActor.assumeIsolated { if offen, let t = ansicht { pruefe(t) } }
             }
         }
-        let war = menue != nil
-        menue?.removeFromSuperview()
+        // Schon offen: Glas und Inhalt behalten und nur die Zeilen tauschen. Neues Glas reißt die Öffnung ab, neuer Inhalt wird von macOS überblendet (Geisterzeilen)
+        let alt = menue as? NSGlassEffectView
         let breite: CGFloat = 280, kopf: CGFloat = 26, zeile: CGFloat = 32, rand: CGFloat = 5
         let hoehe = rand * 2 + kopf + zeile * CGFloat(treffer.count)
-        let v = MenueAnsicht(frame: NSRect(x: 0, y: 0, width: breite, height: hoehe))
+        let v = alt?.contentView as? MenueAnsicht ?? MenueAnsicht(frame: NSRect(x: 0, y: 0, width: breite, height: hoehe))
+        v.subviews.forEach { $0.removeFromSuperview() }
+        v.setFrameSize(NSSize(width: breite, height: hoehe))
         v.zeileVon = { p in let i = Int(floor((hoehe - rand - kopf - p.y) / zeile)); return p.x >= 0 && p.x <= breite && i >= 0 && i < treffer.count ? i : nil }
         func text(_ t: String, _ f: NSFont, _ c: NSColor, _ r: NSRect) {
             let l = NSTextField(labelWithString: t); l.font = f; l.textColor = c; l.frame = r; v.addSubview(l)
@@ -189,12 +192,16 @@ enum Slash {
                 l.frame = NSRect(x: breite - rand - 70, y: y + 8, width: 60, height: 16); v.addSubview(l) }
         }
         let (rahmen, unten) = ort(tv, breite: breite, hoehe: hoehe)
-        let g = NSGlassEffectView(frame: rahmen)
-        g.cornerRadius = 12; g.contentView = v
+        let g = alt ?? NSGlassEffectView(frame: rahmen)
+        g.cornerRadius = 12
+        if alt == nil { g.contentView = v; auf = CACurrentMediaTime() } else { g.frame = rahmen }
         Glas.veredle(g, inhalt: v)
-        tv.addSubview(g)
+        if alt == nil { tv.addSubview(g) }
         menue = g
-        if !war && !Bewegung.still { oeffnen(g, ankerOben: unten) }
+        if !Bewegung.still {
+            if alt == nil { oeffnen(g, ankerOben: unten) }
+            if CACurrentMediaTime() - auf < 0.5 { staffle(v) }
+        }
         // Die Hervorhebung gestaltet den neuen Text erst danach; dann sitzen die Zeilen anders
         DispatchQueue.main.async { if menue === g, let tv = ansicht { g.frame.origin = ort(tv, breite: breite, hoehe: hoehe).0.origin } }
     }
@@ -220,9 +227,12 @@ enum Slash {
         let s = Bewegung.ca(Bewegung.aufF, "transform.scale"); s.fromValue = 0.6; s.toValue = 1
         let o = CABasicAnimation(keyPath: "opacity"); o.fromValue = 0; o.toValue = 1; o.duration = 0.14
         l.add(s, forKey: "auf"); l.add(o, forKey: "ein")
-        for (i, sv) in ((g as? NSGlassEffectView)?.contentView?.subviews ?? []).enumerated() {   // Einträge gestaffelt
+    }
+    /// Einträge gestaffelt, gerechnet ab dem Öffnen: Zeilen, die eine Taste mittendrin tauscht, machen dort weiter.
+    private static func staffle(_ v: NSView) {
+        for (i, sv) in v.subviews.enumerated() {
             sv.wantsLayer = true
-            let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = 0; a.toValue = 1; a.duration = 0.18; a.beginTime = CACurrentMediaTime() + 0.05 + Double(min(i, 14)) * 0.018; a.fillMode = .backwards
+            let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = 0; a.toValue = 1; a.duration = 0.18; a.beginTime = auf + 0.05 + Double(min(i, 14)) * 0.018; a.fillMode = .backwards
             sv.layer?.add(a, forKey: "stagger")
         }
     }
