@@ -9,14 +9,20 @@
 
 <p align="center">
   <a href="https://github.com/emir55-alt/Heft/releases/latest"><b>Download for macOS</b></a> ·
+  <a href="#install">Install</a> ·
   <a href="#what-it-does">What it does</a> ·
+  <a href="#performance">Performance</a> ·
   <a href="#keyboard">Keyboard</a> ·
-  <a href="#build-it-yourself">Build it</a>
+  <a href="CONTRIBUTING.md">Contribute</a><br>
+  <sub>Free, MIT licensed, macOS 26 on Apple Silicon. Swift and Rust, no Electron.</sub>
 </p>
 
-![Typing in Heft while the A4 page updates next to it, then search and the graph](bilder/film.webp)
+<p align="center">
+  <a href="bilder/heft.mp4"><img src="bilder/film.png" width="100%" alt="Watch Heft in 29 seconds: type Markdown, insert a table with the slash menu, save the A4 page as a PDF, search with Command K, fly through the graph"></a>
+  <br><sub>29 seconds, with sound. Nobody talks.</sub>
+</p>
 
-You type on the left. On the right is the real A4 page, typeset by [Typst](https://typst.app) while you write. What you see there is the PDF you hand in.
+You type on the left. On the right is the real A4 page, typeset by [Typst](https://typst.app) every time you pause. What you see there is the PDF you hand in.
 
 *Heft* is German for exercise book. The raven came with it. It has opinions about Word.
 
@@ -29,6 +35,16 @@ You type on the left. On the right is the real A4 page, typeset by [Typst](https
 Needs macOS 26 on Apple Silicon. If you'd rather not trust a stranger's zip, [build it yourself](#build-it-yourself). The raven respects that.
 
 Your notes live in `~/Heft`. Pick another folder with ⌘⇧O, an existing Obsidian vault included: it's just Markdown.
+
+### Is it for you?
+
+**Yes**, if you write on a Mac, want plain files, and something has to come out as a proper PDF: homework, lab reports, a letter.
+
+**Not yet**, if you need one of these. Heft doesn't have them:
+
+- an iPhone, Windows or web version
+- built-in sync or several people in one page (a folder in Git or iCloud Drive is up to you)
+- plugins, footnotes or `.docx` export
 
 ## What it does
 
@@ -76,7 +92,9 @@ Link pages with `[[Page]]`. Rename one and every link follows. The graph shows y
 
 ## Performance
 
-The raven doesn't wait. Longest single pause during each action, version 0.2 against 0.3:
+With a page open and nobody typing, Heft uses about **0.3% CPU and 34 MB** of memory. After writing, saving a PDF, searching and opening the graph it sits at about 160 MB. The turning graph is the expensive part, at around 18% of one core.
+
+The raven doesn't wait either. Longest single pause during each action, version 0.2 against 0.3:
 
 | | 0.2 | 0.3 |
 |---|---|---|
@@ -89,9 +107,9 @@ The raven doesn't wait. Longest single pause during each action, version 0.2 aga
 
 - **Live page:** an edit in a 269-page document is painted after about 90 ms. It used to take 1.5 s.
 - **Memory:** 300 MB instead of 858 MB in a test run with 300 pages.
-- **Battery:** the graph slows down when nothing moves and stops while Heft is in the background.
+- **Battery:** the graph slows down when nothing moves and stops when you switch to another app.
 
-Measured on an M5 MacBook on battery, both versions side by side, median of several rounds. Not tested on an M1 yet. To keep up with a 120 Hz screen, a pause has to stay under 8.3 ms, so very large notes can still drop a few frames.
+Measured on an M5 MacBook on battery. The table compares both versions side by side, median of several rounds; the idle numbers come from a folder with 46 short pages. Not tested on an M1 yet. To keep up with a 120 Hz screen, a pause has to stay under 8.3 ms, so very large notes can still drop a few frames.
 
 ## Keyboard
 
@@ -127,9 +145,9 @@ Measured on an M5 MacBook on battery, both versions side by side, median of seve
 - **It's version 0.3.** Keep your notes in Git or a backup, as you would with any young editor.
 - **Hyphenation is German by default.** For English pages, click **Default** under the page title and change any setting. That puts a `formatvorlage.toml` in the folder. Set `sprache = "en"` and `region = "US"` in it.
 - **The default font is Calibri**, which comes with Microsoft Word. Without it, Heft uses Helvetica Neue. The raven calls this an upgrade.
-- There is no `.docx` export, and macOS only. Some error messages and the code comments are German.
+- Some error messages and the code comments are German.
 
-Found a bug? [Open an issue](https://github.com/emir55-alt/Heft/issues). A short Markdown sample that breaks it helps the most.
+Found a bug? [Open an issue](https://github.com/emir55-alt/Heft/issues/new/choose). A short Markdown sample that breaks it helps the most. Want to fix it yourself? [CONTRIBUTING.md](CONTRIBUTING.md) is one page long.
 
 ## Build it yourself
 
