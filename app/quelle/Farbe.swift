@@ -39,6 +39,8 @@ final class UI: ObservableObject {
     static let s = UI()
     @Published var hell = UserDefaults.standard.bool(forKey: "hell")
     @Published var sucheOffen = false
+    /// Seitenleiste ausgeblendet. Tests starten immer mit Leiste und lassen die Einstellung in Ruhe.
+    @Published var leisteZu = !testbetrieb && UserDefaults.standard.bool(forKey: "leisteZu") { didSet { if !testbetrieb { UserDefaults.standard.set(leisteZu, forKey: "leisteZu") } } }
     /// Sprache der Oberfläche; ohne gespeicherten Wert die des Systems.
     @Published var englisch: Bool = {
         if let s = UserDefaults.standard.string(forKey: "sprache") { return s == "en" }

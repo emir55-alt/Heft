@@ -4,9 +4,12 @@ import AppKit
 struct Wurzel: View {
     @ObservedObject var m: Heft
     @ObservedObject var ui = UI.s
+    @State private var vollbild = false
     var body: some View {
+        let zu = ui.leisteZu && m.blattTitel == nil   // das Blatt für neue Seiten sitzt in der Leiste: solange es offen ist, ist sie da
+        let knopfX: CGFloat = vollbild ? 14 : 84      // im Fenster rechts neben den Ampelknöpfen
         HStack(spacing: 0) {
-            Seitenleiste(m: m).frame(width: 312).zIndex(1)
+            Color.clear.frame(width: zu ? 0 : 312)   // der Platz springt, die Leiste gleitet darüber: sonst bräche der Text in jedem Bild neu um
             ZStack(alignment: .top) {
                 ZStack(alignment: .top) {   // nur was gleitet wird beschnitten: sonst kappt die Kante den Glasschatten der Leiste oben
                 // Reihenfolge wie im Umschalter: Schreiben, Seiten, Graph. Der Editor bleibt zwischen Schreiben und Seiten derselbe.
@@ -15,7 +18,7 @@ struct Wurzel: View {
                 } else if let c = m.code { CodeAnsicht(url: c).padding(.top, 52).transition(Bewegung.schub(.bottom)) } else {
                     let seiten = m.modus == .seiten
                     HStack(spacing: 10) {
-                        Editor(m: m).transaction { $0.animation = nil }   // springt nur, die Bewegung macht Rolle
+                        Editor(m: m, leisteZu: zu).transaction { $0.animation = nil }   // springt nur, die Bewegung macht Rolle
                         if seiten { Tisch(m: m).frame(minWidth: 420, idealWidth: 560, maxWidth: 640).transition(Bewegung.schub(.trailing)) }
                     }.padding(.trailing, seiten ? 10 : 0).padding(.bottom, seiten ? 10 : 0).padding(.top, seiten ? 52 : 0)
                     .background(Color(nsColor: Farbe.grund))   // gleitet mit: ohne etwas Bewegtes nimmt SwiftUI den Editor sofort weg
@@ -24,10 +27,22 @@ struct Wurzel: View {
                 }.clipped()   // hereingeschobene Ansichten nie über die Seitenleiste
                 // Blatt offen: der Text tritt zurück. Nur eine Blende darüber, der Editor selbst bewegt sich nie.
                 Color(nsColor: Farbe.grund).opacity(m.blattTitel == nil ? 0 : 0.72).allowsHitTesting(false).animation(.easeInOut(duration: 0.35), value: m.blattTitel == nil)
-                Werkzeugleiste(m: m)
+                Werkzeugleiste(m: m).padding(.leading, zu ? knopfX + 28 : 0)
                 if m.verlauf { VerlaufPanel(m: m, v: m.verlaufModell).padding(.top, 56).padding(.trailing, 12).padding(.bottom, 12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing) }
-            }
+            }.animation(Bewegung.gleit, value: zu)
         }
+        .overlay(alignment: .topLeading) {
+            Seitenleiste(m: m).frame(width: 312).offset(x: zu ? -312 : 0).animation(Bewegung.gleit, value: zu).accessibilityHidden(zu)
+        }
+        .overlay(alignment: .topLeading) {
+            Button { delegate.leisteUmschalten() } label: {
+                Image(systemName: "sidebar.left").font(.system(size: 13)).foregroundColor(Farbe.t(0.86)).frame(width: 32, height: 32).contentShape(Circle())
+            }.buttonStyle(GlasKnopf(form: Circle()))
+            .help(T("Seitenleiste ein/aus (⌃⌘S)", "Toggle Sidebar (⌃⌘S)")).accessibilityLabel(T("Seitenleiste ein/aus", "Toggle Sidebar"))
+            .padding(.leading, knopfX).padding(.top, 16)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { _ in vollbild = true }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { _ in vollbild = false }
         .background(Color(nsColor: Farbe.grund)).ignoresSafeArea()
         .preferredColorScheme(ui.hell ? .light : .dark)
     }

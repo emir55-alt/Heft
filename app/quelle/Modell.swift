@@ -323,7 +323,7 @@ final class Heft: ObservableObject {
         do { try FileManager.default.createDirectory(at: ordnerURL(wo).appendingPathComponent(n, isDirectory: true), withIntermediateDirectories: false) } catch { meldung = error.localizedDescription; return false }
         meldung = nil
         neuLesen()
-        ziel = wo.isEmpty ? n : wo + "/" + n; zeige(ziel)
+        ziel = wo.isEmpty ? n : wo + "/" + n; zeige(ziel); UI.s.leisteZu = false
         return true
     }
 

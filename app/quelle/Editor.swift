@@ -164,7 +164,7 @@ final class Textansicht: NSTextView {
     }
 }
 
-/// Schreiben <-> Seiten: Der Text bricht genau einmal um und federt dann als Ganzes an seinen Platz (nicht je Bild neu umbrechen).
+/// Schreiben <-> Seiten, Seitenleiste ein/aus: Der Text bricht genau einmal um und federt dann als Ganzes an seinen Platz (nicht je Bild neu umbrechen).
 final class Rolle: NSScrollView {
     private var vorher: (ort: NSPoint, breite: CGFloat)?
     private var ort: NSPoint? { (documentView as? NSTextView).map { NSPoint(x: convert(.zero, to: nil).x + $0.textContainerInset.width, y: convert(NSPoint(x: 0, y: bounds.minY), to: nil).y) } }
@@ -209,6 +209,7 @@ final class Rolle: NSScrollView {
 
 struct Editor: NSViewRepresentable {
     @ObservedObject var m: Heft
+    let leisteZu: Bool
 
     func makeCoordinator() -> Koordinator { Koordinator(m) }
     /// Nimmt immer den ganzen Platz. Ohne das misst SwiftUI den Editor per Auto Layout, beim Rollen in jedem Bild.
@@ -245,7 +246,7 @@ struct Editor: NSViewRepresentable {
         for n in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             NotificationCenter.default.addObserver(tv, selector: #selector(Textansicht.fensterWechsel), name: n, object: nil)
         }
-        context.coordinator.ansicht = tv
+        context.coordinator.ansicht = tv; context.coordinator.leisteZu = leisteZu
         context.coordinator.beobachteAenderungen(tv)
         _ = Markierung.eins   // ab jetzt mithören, sonst kennt die Seitenansicht einen früher gesetzten Cursor nicht
         let s = Rolle()
@@ -258,7 +259,7 @@ struct Editor: NSViewRepresentable {
 
     func updateNSView(_ s: NSScrollView, context: Context) {
         let c = context.coordinator
-        if c.modus != m.modus { c.modus = m.modus; (s as? Rolle)?.umbruchMerken() }
+        if c.modus != m.modus || c.leisteZu != leisteZu { c.modus = m.modus; c.leisteZu = leisteZu; (s as? Rolle)?.umbruchMerken() }
         guard let tv = c.ansicht, c.ladeId != m.ladeId else { return }
         let wechsel = c.ladeId >= 0
         c.ladeId = m.ladeId
@@ -290,6 +291,7 @@ struct Editor: NSViewRepresentable {
         var ladeId = -1
         var setztText = false   // neue Seite wird eingesetzt: updateNSView gestaltet danach genau einmal
         lazy var modus = m.modus
+        var leisteZu = false
         init(_ m: Heft) { self.m = m }
 
         private var schluessel = ""

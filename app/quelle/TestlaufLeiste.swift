@@ -116,6 +116,21 @@ enum TestlaufLeiste {
         let stufen = stride(from: CGFloat(300), through: 1100, by: 1).map(stufe)
         pruefe("Werkzeugleiste: eng ohne Pfad, weit ganz, dazwischen stetig", stufe(444) == 4 && stufe(1100) == 0 && Set(stufen).count == 5 && zip(stufen, stufen.dropFirst()).allSatisfy { $0 >= $1 }, "\(Set(stufen).sorted())")
 
+        // Leiste ausblenden: der Text bekommt ihren Platz, das Blatt holt sie zurück
+        let breite = { t.findeText(f.contentView!)?.enclosingScrollView?.bounds.width ?? 0 }
+        m.blattZu(); UI.s.leisteZu = false; await t.warte(0.6)
+        let mit = breite()
+        a.leisteUmschalten(); await t.warte(0.6)
+        pruefe("Leiste aus: Text bekommt den Platz", breite() == mit + 312, "\(mit) -> \(breite())"); t.bild("leiste-aus.png")
+        m.neueSeite(); await t.warte(0.6)
+        pruefe("Neue Seite: Leiste ist für das Blatt da", breite() == mit, "\(breite())")
+        m.blattZu(); await t.warte(0.6)
+        pruefe("Blatt zu: Leiste wieder aus", breite() == mit + 312, "\(breite())")
+        m.neueSeite(); a.leisteUmschalten(); await t.warte(0.6)
+        pruefe("Ausblenden schließt das Blatt mit", m.blattTitel == nil && breite() == mit + 312, "\(breite())")
+        m.oeffneFach("Biologie"); await t.warte(0.6)
+        pruefe("Fach öffnen holt die Leiste zurück", !UI.s.leisteZu && breite() == mit, "\(breite())"); t.bild("leiste-an.png")
+
         print(ok ? "ALLES OK" : "FEHLGESCHLAGEN"); exit(ok ? 0 : 1)
     }
 }

@@ -60,7 +60,7 @@ extension Heft {
         }
     }
 
-    func oeffneFach(_ f: String) { blattZu(); fachOffen = f; ziel = f }
+    func oeffneFach(_ f: String) { blattZu(); fachOffen = f; ziel = f; UI.s.leisteZu = false }
 
     /// ⌘N, Rechtsklick, Menü: eine neue Seite entsteht nur über das Blatt.
     func neueSeite(in rel: String? = nil) {

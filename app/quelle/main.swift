@@ -88,6 +88,10 @@ final class App: NSObject, NSApplicationDelegate {
     @objc func neuerOrdner() { heft.neuerOrdner() }
     @objc func sucheOeffnen() { Suche.zeige(self) }
     @objc func befehle() { Suche.zeigePalette(self) }
+    @objc func leisteUmschalten() {
+        let sichtbar = !UI.s.leisteZu || heft.blattTitel != nil
+        heft.blattZu(); UI.s.leisteZu = sichtbar
+    }
     @objc func verlaufUmschalten() { withAnimation(Bewegung.gleit) { heft.verlauf.toggle() } }
     @objc func websiteExport() { Task { await Website.exportiere(heft) } }
     @objc func tagesnotiz() { Vorlagen.tagesnotiz(heft) }
@@ -112,7 +116,7 @@ final class App: NSObject, NSApplicationDelegate {
         menue("Heft", [(T("Heft beenden", "Quit Heft"), #selector(NSApplication.terminate(_:)), "q")])
         menue(T("Ablage", "File"), [(T("Neue Seite", "New Page"), #selector(App.neueSeite), "n"), (T("Tagesnotiz", "Daily Note"), #selector(App.tagesnotiz), "d"), (T("Neuer Ordner…", "New Folder…"), #selector(App.neuerOrdner), "N"), (T("Word-Vorlage öffnen…", "Open Word Template…"), #selector(App.wordVorlage), "o"), (T("Ordner wählen…", "Choose Folder…"), #selector(App.ordnerWaehlen), "O"), (T("PDF sichern", "Save PDF"), #selector(App.pdfSichern), "e"), (T("Suchen…", "Search…"), #selector(App.sucheOeffnen), "k"), (T("Schnellsuche", "Quick Search"), #selector(App.sucheOeffnen), "p"), ("-", nil, ""), (T("Version sichern", "Save Version"), #selector(App.versionSichern), "S"), (T("Automatisch Versionen sichern", "Save Versions Automatically"), #selector(App.autoVersion(_:)), ""), ("-", nil, ""), (T("Als Website exportieren…", "Export as Website…"), #selector(App.websiteExport), ""), (T("Terminal-Befehl installieren…", "Install Terminal Command…"), #selector(App.terminalBefehl), ""), ("-", nil, ""), (T("Fenster schließen", "Close Window"), #selector(NSWindow.performClose(_:)), "w")])
         menue(T("Ansicht", "View"), [(T("Schreiben", "Write"), #selector(App.zeigeSchreiben), "1"), (T("Seiten", "Pages"), #selector(App.zeigeSeiten), "2"), (T("Graph", "Graph"), #selector(App.zeigeGraph), "3"),
-                                     (T("Graph ein/aus", "Toggle Graph"), #selector(App.graphUmschalten), "g"), (T("Befehle…", "Command Palette…"), #selector(App.befehle), "P"), (T("Verlauf", "History"), #selector(App.verlaufUmschalten), "y"), ("-", nil, ""),
+                                     (T("Graph ein/aus", "Toggle Graph"), #selector(App.graphUmschalten), "g"), (T("Befehle…", "Command Palette…"), #selector(App.befehle), "P"), (T("Verlauf", "History"), #selector(App.verlaufUmschalten), "y"), (T("Seitenleiste ein/aus", "Toggle Sidebar"), #selector(App.leisteUmschalten), "s"), ("-", nil, ""),
                                      (T("Vorige Seite", "Previous Page"), #selector(App.vorigeSeite), String(UnicodeScalar(NSUpArrowFunctionKey)!)),
                                      (T("Nächste Seite", "Next Page"), #selector(App.naechsteSeite), String(UnicodeScalar(NSDownArrowFunctionKey)!))])
         if let ablage = bar.items.first(where: { $0.submenu?.title == T("Ablage", "File") })?.submenu {
@@ -122,6 +126,7 @@ final class App: NSObject, NSApplicationDelegate {
         if let ansicht = bar.items.last?.submenu {
             for i in ansicht.items where i.action != nil { i.target = self }
             for i in ansicht.items where i.action == #selector(App.vorigeSeite) || i.action == #selector(App.naechsteSeite) { i.keyEquivalentModifierMask = [.command, .option] }
+            ansicht.items.first { $0.action == #selector(App.leisteUmschalten) }?.keyEquivalentModifierMask = [.command, .control]
         }
         menue(T("Bearbeiten", "Edit"), [(T("Widerrufen", "Undo"), Selector(("undo:")), "z"), (T("Wiederholen", "Redo"), Selector(("redo:")), "Z"), ("-", nil, ""),
                              (T("Ausschneiden", "Cut"), #selector(NSText.cut(_:)), "x"), (T("Kopieren", "Copy"), #selector(NSText.copy(_:)), "c"), (T("Einsetzen", "Paste"), #selector(NSText.paste(_:)), "v"), (T("Alles auswählen", "Select All"), #selector(NSText.selectAll(_:)), "a"), ("-", nil, ""),
