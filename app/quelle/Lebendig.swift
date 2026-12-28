@@ -70,11 +70,22 @@ final class Schreibmarke: NSView {
 
 /// Deckt den Text unterhalb einer Änderung ab, solange dessen Abbild an den neuen Platz federt.
 final class Nachruecker: NSView {
-    let bild = NSView()
+    let bild = CALayer()   // Ebene statt Ansicht: ein neuer Rahmen je Bild ließe AppKit jedes Mal die Ziehflächen des Fensters rechnen
     var weg = Federwert()
     let antrieb = Antrieb()
+    var tabellen: [NSView] = []   // stehen schon am neuen Platz und rücken mit ihrer eigenen Ebene nach: ihre Zellen ins Abbild zu zeichnen kostete je Return am meisten
     override var isFlipped: Bool { true }
     override func hitTest(_ p: NSPoint) -> NSView? { nil }
+    func lege() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        bild.frame.origin.y = weg.x
+        for t in tabellen { t.layer?.sublayerTransform = CATransform3DMakeTranslation(0, weg.x, 0) }
+        CATransaction.commit()
+    }
+    override func viewWillMove(toSuperview neu: NSView?) {
+        super.viewWillMove(toSuperview: neu)
+        if neu == nil { for t in tabellen { t.layer?.sublayerTransform = CATransform3DIdentity }; tabellen = [] }
+    }
 }
 
 final class Lebenszustand {
@@ -91,7 +102,7 @@ extension Textansicht {
 
     func markeNachfuehren(sofort: Bool = false) {
         let a = selectedRange(), aktiv = window?.isKeyWindow == true || testbetrieb || demoModus
-        guard aktiv, a.length == 0, let w = window, w.firstResponder === self, !tabellenAnsichten.contains(where: { NSLocationInRange(a.location, $0.bereich) }) else { leben.marke.setze(nil); return }
+        guard aktiv, a.length == 0, let w = window, w.firstResponder === self, !gestaltung.tabellen.contains(where: { NSLocationInRange(a.location, $0) }) else { leben.marke.setze(nil); return }
         let r = convert(w.convertFromScreen(firstRect(forCharacterRange: a, actualRange: nil)), from: nil)
         leben.marke.setze(r.height > 1 ? NSRect(x: r.minX - 1, y: r.minY, width: 2, height: r.height) : nil, sofort: sofort)
     }
@@ -103,7 +114,9 @@ extension Textansicht {
         leben.lage = nil
         let s = string as NSString
         guard !Bewegung.still, window != nil, NSMaxRange(r) <= s.length else { return }
-        let ende = NSMaxRange(s.paragraphRange(for: NSRange(location: NSMaxRange(r), length: 0)))
+        let absatz = s.paragraphRange(for: NSRange(location: NSMaxRange(r), length: 0)), ende = NSMaxRange(absatz)
+        // Getippt wird unter dem laufenden Abbild: es verdeckte die neuen Zeichen
+        if let n = leben.nachruecker, let y = rect(NSRange(location: absatz.location, length: 1))?.midY, y > n.frame.minY { n.removeFromSuperview(); leben.nachruecker = nil }
         guard ende < s.length, let y = rect(NSRange(location: ende, length: 1))?.minY, y < visibleRect.maxY else { return }
         leben.lage = (s.length - ende, y)
     }
@@ -120,27 +133,34 @@ extension Textansicht {
         guard let y = rect(NSRange(location: len - l.rest, length: 1))?.minY else { return }
         let rest = leben.nachruecker?.weg
         let weg = l.y - y + (rest?.x ?? 0)
-        guard abs(l.y - y) > 1 || rest != nil else { return }
+        // Darunter hat sich nichts bewegt: ein laufendes Abbild federt weiter. Ein neues je Taste kostete nach jedem Umbruch mehrere Bilder.
+        // shortcut: ändert die Taste das Aussehen darunter (``` geöffnet), zeigt das Abbild bis zu 0,4 s noch das alte
+        // Ab dem Ende des geänderten Absatzes: der reservierte Platz einer folgenden Tabelle oder eines Bildes gehört mit dazu
+        let oben = min(y, l.rest < len ? rect(NSRange(location: len - l.rest - 1, length: 1))?.maxY ?? y : y)
+        guard abs(l.y - y) > 1 else { return }
         leben.nachruecker?.removeFromSuperview(); leben.nachruecker = nil
         guard abs(weg) > 1, abs(weg) < sicht.height, y < sicht.maxY else { return }
         textLayoutManager?.textViewportLayoutController.layoutViewport(); rahmenNachfuehren()
-        // Ab dem Ende des geänderten Absatzes: der reservierte Platz einer folgenden Tabelle oder eines Bildes gehört mit dazu
-        let oben = min(y, l.rest < len ? rect(NSRange(location: len - l.rest - 1, length: 1))?.maxY ?? y : y)
         let r = NSRect(x: 0, y: oben, width: bounds.width, height: max(1, sicht.maxY - oben + max(0, -weg)))
         guard let rep = bitmapImageRepForCachingDisplay(in: r) else { return }
         let zu = leben.marke.isHidden; leben.marke.isHidden = true   // sonst steht die alte Marke als Geist im Abbild
+        let mit = tabellenAnsichten.filter { $0.frame.minY + TabellenAnsicht.luft >= oben - 1 }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        mit.forEach { $0.layer?.isHidden = true }
         cacheDisplay(in: r, to: rep); leben.marke.isHidden = zu
+        mit.forEach { $0.layer?.isHidden = false }
+        CATransaction.commit()
         let n = Nachruecker(frame: NSRect(x: 0, y: r.minY, width: r.width, height: max(1, sicht.maxY - r.minY)))
         n.wantsLayer = true; n.layer?.backgroundColor = Farbe.cg(Farbe.grund)
-        n.bild.wantsLayer = true; n.bild.layer?.contents = rep.cgImage; n.bild.frame = NSRect(x: 0, y: weg, width: r.width, height: r.height)
-        n.addSubview(n.bild); addSubview(n); leben.nachruecker = n
-        // Die geänderte Tabelle bewegt sich selbst und liegt darüber, alles Spätere steckt im Abbild
+        n.bild.contents = rep.cgImage; n.bild.frame = NSRect(x: 0, y: weg, width: r.width, height: r.height)
+        n.layer?.addSublayer(n.bild); addSubview(n); leben.nachruecker = n
+        // Tabellen liegen über dem Abbild: die geänderte bewegt sich selbst, spätere rücken mit
         n.layer?.zPosition = 1; leben.marke.layer?.zPosition = 3
-        for t in tabellenAnsichten { t.layer?.zPosition = t.frame.minY + TabellenAnsicht.luft < oben - 1 ? 2 : 0 }
-        n.weg = Federwert(x: weg, v: rest?.v ?? 0, ziel: 0)
+        for t in tabellenAnsichten { t.layer?.zPosition = 2 }
+        n.weg = Federwert(x: weg, v: rest?.v ?? 0, ziel: 0); n.tabellen = mit; n.lege()
         n.antrieb.los { [weak self, weak n] dt in
             guard let n, n.superview != nil else { return false }
-            n.weg.schritt(dt, Bewegung.rueckF); n.bild.frame.origin.y = n.weg.x
+            n.weg.schritt(dt, Bewegung.rueckF); n.lege()
             if n.weg.ruht { n.removeFromSuperview(); if self?.leben.nachruecker === n { self?.leben.nachruecker = nil }; return false }
             return true
         }

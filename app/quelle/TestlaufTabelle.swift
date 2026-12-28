@@ -181,7 +181,14 @@ enum TestlaufTabelle {
         await t.warte(0.8)
         tv.setSelectedRange(NSRange(location: ort("Milch") + 5, length: 0)); await t.warte(0.4)
         tv.insertNewline(nil); gruppe()
-        let kante = tv.leben.nachruecker?.frame.minY
+        let kante = tv.leben.nachruecker?.frame.minY, abbild = tv.leben.nachruecker
+        tv.insertText("x", replacementRange: tv.selectedRange()); gruppe()
+        pruefe("Tippen ohne Umbruch: laufendes Abbild federt weiter statt neu zu entstehen", abbild != nil && tv.leben.nachruecker === abbild)
+        tv.deleteBackward(nil); gruppe()
+        let bei = tv.selectedRange(), nach = (tv.string as NSString).range(of: "Nach", options: .backwards).location
+        tv.setSelectedRange(NSRange(location: nach, length: 0)); tv.insertText("y", replacementRange: tv.selectedRange()); gruppe()
+        pruefe("Tippen unter dem laufenden Abbild: es verdeckt die neuen Zeichen nicht", abbild?.superview == nil && (tv.leben.nachruecker.map { $0.frame.minY > tv.rect(NSRange(location: nach, length: 1))!.midY } ?? true))
+        tv.deleteBackward(nil); gruppe(); tv.setSelectedRange(bei)
         await t.warte(0.8)
         let soll = tv.rect(NSRange(location: ort("Milch") + 5 + 7, length: 1))?.maxY
         pruefe("Return: Schnittkante \(kante ?? -1) am Ende der neuen Zeile \(soll ?? -1)", kante != nil && soll != nil && abs(kante! - soll!) < 1.5)
