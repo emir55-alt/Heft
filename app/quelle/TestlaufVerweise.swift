@@ -94,6 +94,18 @@ enum TestlaufVerweise {
             for _ in 0..<300 { g.schritt(); weit = max(weit, g.knoten.map { hypot($0.x, $0.y) }.max() ?? 0) }
             pruefe("\(name): Layout bleibt beisammen (\(Int(min(weit, 1e9))) von \(Int(g.armRadius * 4)))", weit < g.armRadius * 4)
         }
+        // Achterpakete gegen die einfache Rechnung, mit übereinanderliegenden Punkten (Abstand 0) und einer Zahl, die nicht aufgeht
+        let px = (0..<53).map { Float($0 % 7 == 0 ? 10 : Galaxie.hash($0) * 400) }, py = (0..<53).map { Float($0 % 7 == 0 ? 10 : Galaxie.hash($0 + 99) * 400) }
+        var sx = [Double](repeating: 0, count: 53), sy = sx
+        for i in 0..<53 { for j in (i + 1)..<max(53, i + 1) {
+            var dx = Double(px[j] - px[i]), dy = Double(py[j] - py[i]), d2 = dx * dx + dy * dy
+            if d2 < 1 { dx = Double(i - j) * 0.01 + 0.1; dy = 0.1; d2 = 1 }
+            let w = 60 / max(d2, 25)
+            sx[i] -= dx * w; sy[i] -= dy * w; sx[j] += dx * w; sy[j] += dy * w
+        } }
+        let f = GraphModell.abstossung(px, py, 60)
+        let ab = (0..<53).map { max(abs(Double(f.x[$0]) - sx[$0]), abs(Double(f.y[$0]) - sy[$0])) }.max()!
+        pruefe("Abstoßung in Achterpaketen stimmt (Abweichung \(ab))", ab < 0.001)
         // 60 Seiten in 4 Ordnern: Ketten, Nabe, ein paar Waisen
         for i in 0..<60 {
             var text = "# Seite \(i)\n"
@@ -137,6 +149,10 @@ enum TestlaufVerweise {
         g.ziehenStart(i); g.ziehen(CGPoint(x: p.x + 150, y: p.y)); await t.warte(0.5); g.ziehenEnde()
         _ = await t.bis(8) { !g.laeuft }
         pruefe("Ziehen: Nachbar bewegt sich mit", hypot(g.knoten[nb].x - vor.0, g.knoten[nb].y - vor.1) > 10)
+        pruefe("Ruhe: Graph zeichnet mit 30 Bildern", await t.bis(3) { g.ruhig })
+        g.setzeHover(i)
+        pruefe("Hover: sofort volle Bildrate", !g.ruhig)
+        g.setzeHover(nil); _ = await t.bis(3) { !g.laeuft }
         // Zoom
         UI.s.setze(hell: false, fenster: a.fenster, animiert: false)
         await t.warte(0.8)

@@ -10,6 +10,7 @@ final class GraphModell: ObservableObject {
     @Published var verdeckt = false                // Fenster nicht zu sehen: kein Neuzeichnen
     private(set) var knoten: [Knoten] = []
     private(set) var kanten: [(Int, Int)] = []
+    private(set) var gruppen: [[Int]] = []      // Seiten je Ordner ab dreien, für den Nebel
     private(set) var nachGrad: [Int] = []       // meistverbundene zuerst: bekommen als Erste ihren Namen
     private var nachbarn: [[Int]] = []
     var zoom = 1.0, px = 0.0, py = 0.0          // Bildschirm = Mitte + (Welt * zoom) + (px, py)
@@ -68,8 +69,16 @@ final class GraphModell: ObservableObject {
     private(set) var drehung = 0.0
     private(set) var armRadius = 0.0, armZahl = 0
     private var tempo = 0.0, zuletztZeit = 0.0
+    private(set) var zeit = 0.0                    // eigene Uhr für Funkeln und Atmen: springt nach einer Pause nicht
+    /// Nichts als Drehen und Funkeln, höchstens ein drittel Punkt je Bild: 30 Bilder reichen dafür und kosten ein Viertel.
+    @Published private(set) var ruhig = false
+    private var regung = 0.0
+    private func rege() { regung = CACurrentMediaTime(); if ruhig { ruhig = false } }
     func fortschreiten(_ t: Double) {
         let dt = min(max(t - zuletztZeit, 0), 0.1); zuletztZeit = t
+        zeit += dt
+        if antrieb.laeuft || hover != nil || gezogen != nil { regung = CACurrentMediaTime() }
+        else if !ruhig, CACurrentMediaTime() - regung > 1.5 { DispatchQueue.main.async { self.ruhig = true } }
         let ziel = hover != nil || gezogen != nil || Bewegung.still ? 0 : 2 * Double.pi / 300
         tempo += (ziel - tempo) * min(dt * 2.5, 1)
         drehung += tempo * dt
@@ -120,6 +129,7 @@ final class GraphModell: ObservableObject {
             guard let a = (k["von"] as? String).flatMap({ idx[$0] }), let b = (k["nach"] as? String).flatMap({ idx[$0] }) else { return nil }
             return (a, b)
         }
+        gruppen = Dictionary(grouping: knoten.indices, by: { knoten[$0].ordner }).values.filter { $0.count >= 3 }
         nachGrad = knoten.indices.sorted { (knoten[$1].grad, $0) < (knoten[$0].grad, $1) }
         nachbarn = Array(repeating: [], count: knoten.count)
         for (a, b) in kanten { nachbarn[a].append(b); nachbarn[b].append(a) }
@@ -138,17 +148,9 @@ final class GraphModell: ObservableObject {
         let n = knoten.count
         guard n > 0 else { return }
         alpha += (alphaZiel - alpha) * 0.03
+        let (fx, fy) = Self.abstossung(knoten.map { Float($0.x) }, knoten.map { Float($0.y) }, 60 * Float(alpha))
         knoten.withUnsafeMutableBufferPointer { k in
-            for i in 0..<n {
-                for j in (i + 1)..<max(n, i + 1) {
-                    var dx = k[j].x - k[i].x, dy = k[j].y - k[i].y
-                    var d2 = dx * dx + dy * dy
-                    if d2 < 1 { dx = Double(i - j) * 0.01 + 0.1; dy = 0.1; d2 = 1 }
-                    d2 = max(d2, 25)
-                    let w = 60 * alpha / d2
-                    k[i].vx -= dx * w; k[i].vy -= dy * w; k[j].vx += dx * w; k[j].vy += dy * w
-                }
-            }
+            for i in 0..<n { k[i].vx += Double(fx[i]); k[i].vy += Double(fy[i]) }
             for (a, b) in kanten {
                 let dx = k[b].x - k[a].x, dy = k[b].y - k[a].y
                 let d = max((dx * dx + dy * dy).squareRoot(), 0.01)
@@ -163,6 +165,35 @@ final class GraphModell: ObservableObject {
                 k[i].x += k[i].vx; k[i].y += k[i].vy
             }
         }
+    }
+
+    /// Jeder stößt jeden ab, Kraft w/d² (Abstand mindestens 5). Acht Paare zugleich: einzeln brauchten 2000 Seiten mehr als ein halbes Bild.
+    nonisolated static func abstossung(_ xs: [Float], _ ys: [Float], _ staerke: Float) -> (x: [Float], y: [Float]) {
+        typealias V = SIMD8<Float>
+        let n = xs.count, fuell = [Float](repeating: 1e15, count: 8)   // so weit weg, dass von den Füllplätzen keine Kraft kommt
+        let x = xs + fuell, y = ys + fuell, b = MemoryLayout<Float>.stride
+        var fx = [Float](repeating: 0, count: n + 8), fy = fx
+        let stufe = V(0, 1, 2, 3, 4, 5, 6, 7)
+        x.withUnsafeBytes { x in y.withUnsafeBytes { y in fx.withUnsafeMutableBytes { fx in fy.withUnsafeMutableBytes { fy in
+            for i in 0..<n {
+                let xi = x.load(fromByteOffset: i * b, as: Float.self), yi = y.load(fromByteOffset: i * b, as: Float.self)
+                var sx = V.zero, sy = V.zero, j = i + 1
+                while j < n {
+                    var dx = x.loadUnaligned(fromByteOffset: j * b, as: V.self) - xi, dy = y.loadUnaligned(fromByteOffset: j * b, as: V.self) - yi
+                    let d2 = dx * dx + dy * dy, nah = d2 .< 1
+                    dx.replace(with: (Float(i - j) - stufe) * 0.01 + 0.1, where: nah); dy.replace(with: 0.1, where: nah)
+                    let w = staerke / d2.replacing(with: 25, where: d2 .< 25)
+                    dx *= w; dy *= w
+                    sx -= dx; sy -= dy
+                    fx.storeBytes(of: fx.loadUnaligned(fromByteOffset: j * b, as: V.self) + dx, toByteOffset: j * b, as: V.self)
+                    fy.storeBytes(of: fy.loadUnaligned(fromByteOffset: j * b, as: V.self) + dy, toByteOffset: j * b, as: V.self)
+                    j += 8
+                }
+                fx.storeBytes(of: fx.load(fromByteOffset: i * b, as: Float.self) + sx.sum(), toByteOffset: i * b, as: Float.self)
+                fy.storeBytes(of: fy.load(fromByteOffset: i * b, as: Float.self) + sy.sum(), toByteOffset: i * b, as: Float.self)
+            }
+        } } } }
+        return (fx, fy)
     }
 
     // MARK: Kamera
@@ -208,6 +239,7 @@ final class GraphModell: ObservableObject {
 
     func wecke() {
         guard !Bewegung.still else { return }
+        rege()
         antrieb.los { [weak self] dt in self?.takt(dt) ?? false }
     }
 
@@ -258,12 +290,13 @@ final class GraphModell: ObservableObject {
     }
     func ziehenEnde() { if let i = gezogen { knoten[i].fix = false }; gezogen = nil; alphaZiel = 0; if Bewegung.still { for _ in 0..<200 { schritt() }; tick += 1 } else { wecke() } }
 
-    func schiebe(_ dx: Double, _ dy: Double) { kameraFrei = true; px += dx; py += dy; if Bewegung.still { tick += 1 } }
+    func schiebe(_ dx: Double, _ dy: Double) { rege(); kameraFrei = true; px += dx; py += dy; if Bewegung.still || verdeckt { tick += 1 } }
     func zoome(_ faktor: Double, um p: CGPoint) {
+        rege()
         kameraFrei = true
         let z = min(max(zoom * faktor, 0.1), 8), f = z / zoom
         let cx = p.x - groesse.width / 2, cy = p.y - groesse.height / 2
-        px = cx - (cx - px) * f; py = cy - (cy - py) * f; zoom = z; if Bewegung.still { tick += 1 }
+        px = cx - (cx - px) * f; py = cy - (cy - py) * f; zoom = z; if Bewegung.still || verdeckt { tick += 1 }
     }
     func klick(_ i: Int) { onClick(knoten[i].id) }
 }
@@ -274,14 +307,13 @@ struct GraphAnsicht: View {
     @ObservedObject var ui = UI.s
 
     var body: some View {
-        // Volle Bildrate, nur solange der Graph offen und sichtbar ist: Drehen, Funkeln, Lichtpulse. Reduzierte Bewegung = stehendes Bild.
-        TimelineView(.animation(paused: Bewegung.still || g.verdeckt)) { tl in
+        // Volle Bildrate, solange sich etwas regt; danach 30 (GraphModell.ruhig). Reduzierte Bewegung oder nicht im Blick = stehendes Bild.
+        TimelineView(.animation(minimumInterval: g.ruhig ? 1 / 30 : nil, paused: Bewegung.still || g.verdeckt)) { tl in
             Canvas { c, size in
                 _ = g.tick
-                let t = tl.date.timeIntervalSinceReferenceDate
                 if g.groesse != size { DispatchQueue.main.async { g.groesse = size } }
-                g.fortschreiten(t)
-                zeichne(&c, size, t)
+                g.fortschreiten(tl.date.timeIntervalSinceReferenceDate)
+                zeichne(&c, size, g.zeit)
             }
         }
         .overlay(GraphEingaben(g: g))
@@ -391,14 +423,16 @@ struct GraphAnsicht: View {
         }
 
         // Nebel und Sternenstaub entlang der Arme: jeder Stern trägt eine Wolke und einen Schwarm winziger Sterne
+        // Ab 400 Seiten überdecken sich die Wolken ohnehin: weniger, dafür dichtere. Sonst füllt die GPU dieselben Pixel tausendfach
         var staub = Path()
-        for (i, k) in g.knoten.enumerated() {
+        let jede = (g.knoten.count + 399) / 400, koerner = min(6, max(1, 6000 / g.knoten.count))
+        for i in g.knoten.indices {
             let p = punkt(i)
             guard p.x > -200, p.y > -200, p.x < size.width + 200, p.y < size.height + 200 else { continue }
             let h = Galaxie.hash(i &* 7 &+ 3)
             let atem = 1 + 0.12 * sin(t * 0.35 + Double(i) * 0.7)
-            wolke(h < 0.5 ? blau : violett, p, (38 + 30 * h) * zoom * atem * sichtbar, 0.05 * sichtbar)
-            for s in 0..<6 {
+            if i % jede == 0 { wolke(h < 0.5 ? blau : violett, p, (38 + 30 * h) * zoom * atem * sichtbar, 0.05 * Double(jede) * sichtbar) }
+            for s in 0..<koerner {
                 let a = Galaxie.hash(i &* 13 &+ s) * 6.283, d = (8 + 34 * Galaxie.hash(i &* 17 &+ s &+ 5)) * zoom * sichtbar
                 let q = CGPoint(x: p.x + cos(a + g.drehung) * d, y: p.y + sin(a + g.drehung) * d)
                 let r = 0.35 + 0.5 * Galaxie.hash(i &* 19 &+ s)
@@ -406,9 +440,7 @@ struct GraphAnsicht: View {
             }
         }
         c.fill(staub, with: .color(f(0.45 * sichtbar)))
-        var gruppen: [String: [Int]] = [:]
-        for (i, k) in g.knoten.enumerated() { gruppen[k.ordner, default: []].append(i) }
-        for (_, ids) in gruppen where ids.count >= 3 {
+        for ids in g.gruppen {
             let gx = ids.reduce(0.0) { $0 + g.knoten[$1].x } / Double(ids.count), gy = ids.reduce(0.0) { $0 + g.knoten[$1].y } / Double(ids.count)
             let rr = ids.reduce(0.0) { $0 + hypot(g.knoten[$1].x - gx, g.knoten[$1].y - gy) } / Double(ids.count)
             let atem = 1 + 0.06 * sin(t * 0.4 + gx * 0.01)
@@ -536,13 +568,17 @@ struct GraphEingaben: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             let n = NotificationCenter.default
-            n.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
-            if let w = window { n.addObserver(self, selector: #selector(sichtbarkeit), name: NSWindow.didChangeOcclusionStateNotification, object: w) }
+            for name in [NSWindow.didChangeOcclusionStateNotification, NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] { n.removeObserver(self, name: name, object: nil) }
+            if let w = window {
+                n.addObserver(self, selector: #selector(sichtbarkeit), name: NSWindow.didChangeOcclusionStateNotification, object: w)
+                n.addObserver(self, selector: #selector(sichtbarkeit), name: NSApplication.didBecomeActiveNotification, object: nil)
+                n.addObserver(self, selector: #selector(sichtbarkeit), name: NSApplication.didResignActiveNotification, object: nil)
+            }
             DispatchQueue.main.async { [weak self] in self?.sichtbarkeit() }
         }
         @objc private func sichtbarkeit() {
             // Testläufe zeichnen in ein Fenster neben dem Bildschirm, das nie als sichtbar gilt
-            let v = !testbetrieb && window?.occlusionState.contains(.visible) == false
+            let v = !testbetrieb && !demoModus && (window?.occlusionState.contains(.visible) == false || !NSApp.isActive)
             if g.verdeckt != v { g.verdeckt = v }
         }
         override func updateTrackingAreas() {
