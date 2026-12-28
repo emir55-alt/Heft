@@ -211,6 +211,61 @@ enum TestlaufFehler {
         await Suche.bestaetige(); await t.warte(0.6)
         pruefe("15 CRLF-Datei: richtige Stelle", m.seite?.lastPathComponent == c15.lastPathComponent && (tv.string as NSString).substring(with: tv.selectedRange()) == "Stecknadel", gewaehlt())
 
+        // 16 Taste, während die neue Seite noch nicht eingesetzt ist
+        let a16 = datei("s16a.md", "alte Seite\n"), b16 = datei("s16b.md", "neue Seite\n")
+        await oeffne(a16); a.fenster.makeFirstResponder(tv)
+        m.oeffne(b16)
+        for _ in 0..<200 where Seitenwechsel.offen == nil { await t.warte(0.001) }
+        let luecke = Seitenwechsel.offen != nil && tv.string == "alte Seite\n"
+        let taste = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: a.fenster.windowNumber,
+                                     context: nil, characters: "x", charactersIgnoringModifiers: "x", isARepeat: false, keyCode: 7)!
+        tv.keyDown(with: taste)
+        pruefe("16 Lücke getroffen", luecke, tv.string)
+        await t.warte(0.5); m.sichern(); await t.warte(0.3)
+        pruefe("16 Taste landet auf der neuen Seite", lies(b16).contains("x") && lies(b16).contains("neue Seite"), lies(b16))
+        pruefe("16 alte Seite unberührt", lies(a16) == "alte Seite\n", lies(a16))
+
+        // 17 Große Seite: in Stücken gestaltet muss dasselbe ergeben wie am Stück
+        let stueck = "## Teil\n\nText mit **fett**, `code` und [[Leer]].\n\n- eins\n- [ ] zwei\n  - drei\n\n> [!hinweis]- Klappe\n> innen **fett**\n> mehr\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```swift\nlet x = 1\n\nlet y = 2\n```\n\n> Zitat\n> weiter\n\n---\n\n"
+        let gross = datei("s17/Gross.md", String(repeating: stueck, count: 700)), klein = datei("s17/Klein.md", String(repeating: stueck, count: 3))
+        func gleich(_ was: String) {
+            let voll = NSTextStorage(string: tv.string), g = Hervorhebung.anwenden(voll, auswahl: tv.selectedRange()), h = tv.gestaltung
+            func b(_ g: Gestaltung) -> String { "\(g.kaestchen)\(g.zitate)\(g.codebloecke)\(g.punkte)\(g.tabellen)\(g.linien)\(g.hinweise.map { "\($0.ganz)\($0.offen)" })\(g.kopfEnde)" }
+            pruefe("17 \(was): Listen gleich", h.bis == .max && b(g) == b(h), "bis \(h.bis)")
+            pruefe("17 \(was): Attribute gleich", tv.textStorage!.isEqual(to: voll))
+        }
+        func aufGross() async -> Bool {   // offen, aber noch nicht fertig gestaltet
+            await oeffne(klein); m.oeffne(gross)
+            for _ in 0..<500 where (tv.string as NSString).length < 100_000 { await t.warte(0.001) }
+            return tv.gestaltung.bis != .max
+        }
+        pruefe("17 öffnet in Stücken", await aufGross())
+        await t.warte(3); gleich("nur geöffnet")
+        pruefe("17 nur Tabellen in Sichtnähe haben Ansichten", !tv.tabellenAnsichten.isEmpty && tv.tabellenAnsichten.count < 100, "\(tv.tabellenAnsichten.count) von \(tv.gestaltung.tabellen.count)")
+        pruefe("17 tippen, bevor sie fertig ist", await aufGross())
+        tippe("neu **fett**\n", bei: 0); await t.warte(3); gleich("oben getippt")
+        pruefe("17 ans Ende, bevor sie fertig ist", await aufGross())
+        tippe("Ende\n"); tv.scrollRangeToVisible(tv.selectedRange()); await t.warte(3); gleich("am Ende getippt")
+        pruefe("17 am Ende: Punkte und Kästchen sitzen am Text", (0..<2).contains(tv.versatzTest()), "\(tv.versatzTest())")
+        let rolle = tv.enclosingScrollView!.contentView
+        var ruck: CGFloat = 0, daneben: CGFloat = 0
+        for _ in 0..<80 {   // vom Ende nach oben rollen: über lauter geschätzte Höhen, der Text darf nicht springen
+            let ort = tv.characterIndexForInsertion(at: NSPoint(x: tv.visibleRect.midX, y: tv.visibleRect.midY)), l = NSRange(location: ort, length: 0)
+            let vor = (tv.rect(l)?.minY ?? 0) - tv.visibleRect.minY
+            rolle.scroll(to: NSPoint(x: 0, y: rolle.bounds.minY - 60)); tv.enclosingScrollView!.reflectScrolledClipView(rolle)
+            await t.warte(0.012)
+            ruck = max(ruck, abs((tv.rect(l)?.minY ?? 0) - tv.visibleRect.minY - vor - 60)); daneben = max(daneben, tv.versatzTest())
+        }
+        pruefe("17 Hochrollen ohne Sprung", ruck < 3, "\(ruck)")
+        pruefe("17 Hochrollen: alles sitzt am Text", daneben < 2, "\(daneben)")
+        tv.scrollRangeToVisible(tv.selectedRange()); await t.warte(0.3)
+        pruefe("17 Tabelle am Ende hat eine Ansicht", tv.tabellenAnsichten.contains { $0.bereich == tv.gestaltung.tabellen.last })
+        a.fenster.makeFirstResponder(tv); tv.undoManager?.undo(); await t.warte(0.5)
+        pruefe("17 Undo erreicht das Modell", m.text == tv.string && !m.text.hasSuffix("Ende\n"))
+        gleich("Undo")
+        tv.klappe(tv.gestaltung.hinweise[tv.gestaltung.hinweise.count - 2]); await t.warte(2)
+        pruefe("17 ausgeklappt", tv.gestaltung.hinweise[tv.gestaltung.hinweise.count - 2].offen); gleich("ausgeklappt")
+
         print("FERTIG")
         exit(0)
     }

@@ -45,17 +45,17 @@ enum TestlaufGross {
         }
         func einmal(_ n: String, _ dauer: Double, _ f: () -> Void) async {
             print("beginnt \(n)"); fflush(stdout)
-            var start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), max = 0.0, summe = 0.0, zuLang = 0, laeufe = 0
+            var start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), max = 0.0, summe = 0.0, zuLang = 0, laeufe = 0, lange: [String] = []
             let bef = befehle()
             let b = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity([.afterWaiting, .beforeWaiting]).rawValue, true, .max) { _, art in
                 let j = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-                if art == .beforeWaiting { let d = Double(j - start) / 1e6; summe += d; laeufe += 1; if d > max { max = d }; if d > 8.3 { zuLang += 1 } }
+                if art == .beforeWaiting { let d = Double(j - start) / 1e6; summe += d; laeufe += 1; if d > max { max = d }; if d > 8.3 { zuLang += 1; lange.append(String(format: "%.0f", d)) } }
                 start = j
             }
             CFRunLoopAddObserver(CFRunLoopGetMain(), b, .commonModes)
             f()
             await t.warte(dauer); CFRunLoopRemoveObserver(CFRunLoopGetMain(), b, .commonModes)
-            print(String(format: "ruckler %@: längste Arbeit %5.1f ms, %3d von %3d Durchläufen über 8,3 ms, zusammen %4.0f ms CPU, %5.0f Mio. Befehle", n.padding(toLength: 18, withPad: " ", startingAt: 0), max, zuLang, laeufe, summe, befehle() - bef))
+            print(String(format: "ruckler %@: längste Arbeit %5.1f ms, %3d von %3d Durchläufen über 8,3 ms, zusammen %4.0f ms CPU, %5.0f Mio. Befehle [%@]", n.padding(toLength: 18, withPad: " ", startingAt: 0), max, zuLang, laeufe, summe, befehle() - bef, lange.joined(separator: " ")))
         }
         func ms(_ f: () -> Void) -> Double { let t0 = CACurrentMediaTime(); f(); return (CACurrentMediaTime() - t0) * 1000 }
         if nur != nil { m.waehle(seiten[0]); await t.warte(1) }
@@ -68,6 +68,25 @@ enum TestlaufGross {
             tv.setSelectedRange(NSRange(location: min(400, (tv.string as NSString).length), length: 0))
             var n = 0
             await miss("Tippen, Sichern", 3) { Bewegung.takte(1, { z in if Int(z * 20) > n { n += 1; tv.insertText("x", replacementRange: tv.selectedRange()) } }) }
+        }
+        if let tv = t.findeText(a.fenster.contentView!) {
+            // Return mitten im sichtbaren Text: alles darunter federt eine Zeile tiefer
+            var n = 0
+            await miss("Return", 2) { Bewegung.takte(1.6, { z in if Int(z * 5) > n { n += 1; tv.insertText("\n", replacementRange: tv.selectedRange()) } }) }
+        }
+        if let tv = t.findeText(a.fenster.contentView!), nur?.contains("Maus") == true {
+            // Zeiger wandert über den Text: Griff und Kopierknopf suchen ihren Block. Der Klick prüft Kästchen, Bilder und Ausklapper.
+            func zeiger(_ y: CGFloat) -> NSPoint { NSPoint(x: tv.textContainerOrigin.x + 60, y: tv.visibleRect.minY + 100 + y * 400) }
+            await miss("Maus") { Bewegung.takte(1, { z in
+                let e = NSEvent.mouseEvent(with: .mouseMoved, location: tv.convert(zeiger(z), to: nil), modifierFlags: [], timestamp: 0, windowNumber: a.fenster.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
+                tv.mouseMoved(with: e)
+            }) }
+            await miss("Klick") { _ = tv.kastenKlick(zeiger(0.5)) || tv.kopierKlick(zeiger(0.5)) || tv.hinweisKlick(zeiger(0.5)) || tv.bildKlick(zeiger(0.5)) }
+        }
+        if let tv = t.findeText(a.fenster.contentView!) {
+            await miss("ans Ende") { tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0)); tv.scrollRangeToVisible(tv.selectedRange()) }
+            var n = 0
+            await miss("Tippen Ende", 3) { Bewegung.takte(1, { z in if Int(z * 20) > n { n += 1; tv.insertText("x", replacementRange: tv.selectedRange()) } }) }
         }
         if let o = m.baum.first(where: { $0.ordner }) {
             await miss("Fach auf/zu") { m.waehle(o); DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { m.fachOffen = nil } }
@@ -87,5 +106,26 @@ enum TestlaufGross {
         await miss("kleine Seite") { m.waehle(seiten[seiten.count / 2]) }
         }
         if nur != nil { exit(0) }
+    }
+}
+
+extension Textansicht {
+    /// Abstand zwischen gezeichneter und gerechneter Lage der sichtbaren Zeilen (0 = Punkte, Kästchen, Tabellen sitzen richtig), 999 = eine Zeile fehlt
+    func versatzTest() -> CGFloat {
+        guard let lm = textLayoutManager, let cm = lm.textContentManager else { return -1 }
+        var ist: [CGFloat] = [], schlimm: CGFloat = 0
+        func such(_ v: NSView) { for s in v.subviews where !(s is TabellenAnsicht) { let n = String(describing: type(of: s)); if n.contains("Fragment") || n.contains("ViewportElement") { ist.append(s.convert(s.bounds, to: self).minY) } else { such(s) } } }
+        such(self)
+        let o = textContainerOrigin.y, sicht = visibleRect.insetBy(dx: 0, dy: 40)
+        guard let erste = lm.textLayoutFragment(for: CGPoint(x: 0, y: max(0, sicht.minY - o))) else { return -1 }
+        lm.enumerateTextLayoutFragments(from: erste.rangeInElement.location, options: []) { f in
+            let y = f.layoutFragmentFrame.minY + o
+            guard y < sicht.maxY else { return false }
+            let ort = cm.offset(from: cm.documentRange.location, to: f.rangeInElement.location)
+            let zeile = (self.string as NSString).substring(with: (self.string as NSString).lineRange(for: NSRange(location: ort, length: 0)))
+            if zeile.contains(where: \.isLetter), !zeile.hasPrefix("|"), !zeile.hasPrefix("```") { schlimm = max(schlimm, ist.map { abs($0 - y) }.min() ?? 999) }
+            return true
+        }
+        return schlimm
     }
 }
