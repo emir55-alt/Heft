@@ -244,6 +244,9 @@ enum Hinweis { case neu(Achse, Int), weg(Achse, Int), zug(Achse, Int, Int) }
 final class TabellenAnsicht: NSView, NSTextFieldDelegate {
     weak var tv: Textansicht?
     var bereich = NSRange(location: 0, length: 0)
+    var nr = 0   // die wievielte Tabelle der Seite
+    /// Auch außer Sicht behalten: hier wird gerade geschrieben, gezogen oder geändert.
+    var gebraucht: Bool { gehoben != nil || hinweis != nil || fokusNach != nil || (window?.firstResponder as? NSView)?.isDescendant(of: self) == true }
     var tab = Tab("")
     var felder: [[Zelle]] = []
     var breiten: [CGFloat] = []
@@ -747,22 +750,44 @@ extension Textansicht {
         if shouldChangeText(in: rr, replacementString: t) { replaceCharacters(in: rr, with: t); didChangeText() }
     }
 
-    /// Nach jeder Gestaltung: je Tabellenblock eine Rasteransicht, am reservierten Platz.
-    func ordneTabellen() {
+    /// Nach jeder Gestaltung: je Tabelle nahe am sichtbaren Text (und der um `ort`) eine Rasteransicht am reservierten Platz.
+    /// Die übrigen haben nur ihren Platz im Text: hunderte Ansichten geht AppKit in jedem Bild einzeln durch.
+    func ordneTabellen(auch ort: Int? = nil) {
         let len = (string as NSString).length
         let bl = gestaltung.tabellen.filter { NSMaxRange($0) <= len }
-        while tabellenAnsichten.count > bl.count { tabellenAnsichten.removeLast().removeFromSuperview() }
-        while tabellenAnsichten.count < bl.count { let a = TabellenAnsicht(self); addSubview(a); tabellenAnsichten.append(a) }
-        for (a, b) in zip(tabellenAnsichten, bl) { a.lade(b) }
+        let nah = sichtnah, weit = NSRange(location: max(0, nah.location - 3000), length: nah.length + 6000)
+        var alt = Dictionary(uniqueKeysWithValues: tabellenAnsichten.map { ($0.nr, $0) })
+        var neu: [TabellenAnsicht] = []
+        for (i, b) in bl.enumerated() {
+            if let a = alt[i] { if weit.trifft(b) || a.gebraucht { alt[i] = nil; neu.append(a) } }
+            else if nah.trifft(b) || ort.map({ NSLocationInRange($0, b) }) == true { let a = TabellenAnsicht(self); a.nr = i; neu.append(a) }
+        }
+        tabellenAnsichten = neu   // vor dem Laden: das ändert die Texthöhe und ruft über setFrameSize wieder hierher
+        alt.values.forEach { $0.removeFromSuperview() }
+        for a in neu {
+            if a.superview == nil { addSubview(a) }
+            if a.nr < bl.count { a.lade(bl[a.nr]) }
+        }
         DispatchQueue.main.async { [weak self] in self?.rahmenNachfuehren() }
     }
 
-    /// Nur Tabellen nahe am sichtbaren Text neu positionieren (rect() erzwingt Layout, bei vielen Tabellen zu teuer pro Taste).
-    /// shortcut: Tabellen weit außerhalb behalten ihren alten Rahmen bis sie in die Nähe scrollen, dann holt layout()/draw() das nach.
-    func rahmenNachfuehren() {
-        guard !tabellenAnsichten.isEmpty else { return }
+    /// Beim Rollen: Tabellen in der Nähe holen und neu positionieren (rect() erzwingt Layout, bei vielen Tabellen zu teuer pro Taste).
+    func rahmenNachfuehren(holen: Bool = false) {
+        guard !gestaltung.tabellen.isEmpty else { return }
         let nah = sichtnah
+        if holen {
+            let da = Set(tabellenAnsichten.map(\.bereich.location)), len = (string as NSString).length
+            if gestaltung.tabellen.contains(where: { nah.trifft($0) && NSMaxRange($0) <= len && !da.contains($0.location) }) { ordneTabellen() }
+        }
         for t in tabellenAnsichten where nah.trifft(t.bereich) { t.setzeRahmen() }
+    }
+
+    /// Die Ansicht der Tabelle um `ort`, auch wenn sie noch außer Sicht ist.
+    func tabelle(um ort: Int) -> TabellenAnsicht? {
+        guard gestaltung.tabellen.contains(where: { NSLocationInRange(ort, $0) }) else { return nil }
+        func da() -> TabellenAnsicht? { tabellenAnsichten.first { NSLocationInRange(ort, $0.bereich) } }
+        if da() == nil { ordneTabellen(auch: ort) }
+        return da()
     }
 
     /// Zeichenbereich um den sichtbaren Text. Alles andere weder messen noch zeichnen: rect() erzwingt Layout bis dorthin.
@@ -776,7 +801,7 @@ extension Textansicht {
     func tabelleUmleiten() {
         guard umleiten, !schreibtTabelle, window?.firstResponder === self else { return }
         let a = selectedRange()
-        tabellenAnsichten.first { NSLocationInRange(a.location, $0.bereich) }?.fokusZeile(bei: a.location)
+        tabelle(um: a.location)?.fokusZeile(bei: a.location)
     }
 
     /// "/Tabelle": Fokus in die erste Kopfzelle der Tabelle ab `ort`.

@@ -58,7 +58,7 @@ final class Textansicht: NSTextView {
             // Nur Bilder und Tabellen reservieren Platz nach der Breite; bei reinem Text bricht TextKit selbst um
             if !gestaltung.bildreihen.isEmpty || !gestaltung.tabellen.isEmpty { DispatchQueue.main.async { self.neuGestalten?() } }
         }
-        if !tabellenAnsichten.isEmpty { ordneTabellen() }
+        if !gestaltung.tabellen.isEmpty { ordneTabellen() }
         // Beim Rollen ändert sich ständig die geschätzte Höhe: SwiftUI nur bei echter Änderung neu setzen lassen
         let k = NSRect(x: rand + 5, y: 36, width: max(100, s.width - 2 * rand - 10), height: Self.kopfhoehe)
         if let a = kopfansicht, a.frame != k { a.frame = k }
@@ -79,7 +79,7 @@ final class Textansicht: NSTextView {
     }
 
     override func keyDown(with e: NSEvent) { Seitenwechsel.offen?(); super.keyDown(with: e) }
-    override func layout() { super.layout(); rahmenNachfuehren(); rueckPosition(); markeNachfuehren(sofort: true) }
+    override func layout() { super.layout(); rahmenNachfuehren(holen: true); rueckPosition(); markeNachfuehren(sofort: true) }
     override func shouldChangeText(in r: NSRange, replacementString t: String?) -> Bool {
         guard super.shouldChangeText(in: r, replacementString: t) else { return false }
         if t != nil { merkeLage(r) }
