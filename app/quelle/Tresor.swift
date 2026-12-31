@@ -30,14 +30,26 @@ nonisolated enum Tresor {
     // Tests schreiben in die Seite: ohne HEFT_ROOT nie ~/Heft, sondern ein frischer Wegwerf-Ordner.
     static let testWurzel = FileManager.default.temporaryDirectory.appendingPathComponent("heft-test-\(UUID().uuidString)")
 
+    /// Tresor wechseln. Tests und Demo laufen über HEFT_ROOT: dort bleibt die Einstellung des Nutzers unberührt.
+    static func setze(_ u: URL) {
+        let e = ProcessInfo.processInfo.environment
+        if e["HEFT_ROOT"] != nil || e["HEFT_TEST"] != nil { setenv("HEFT_ROOT", u.path, 1) } else { UserDefaults.standard.set(u.path, forKey: "wurzel") }
+    }
+
     /// Legt den Tresor an und, nur wenn er leer ist, den Beispielordner: In einen fremden Ordner (Obsidian) gehört nichts von uns.
     static func anlegen() {
         let fm = FileManager.default
         try? fm.createDirectory(at: wurzel, withIntermediateDirectories: true)
-        guard let inhalt = try? fm.contentsOfDirectory(atPath: wurzel.path), inhalt.allSatisfy({ $0 == ".DS_Store" }),
+        // Ein selbst angelegter Tresor darf leer bleiben; das Beispiel ist nur für den allerersten Start
+        let gewaehlt = ProcessInfo.processInfo.environment["HEFT_ROOT"] == nil && UserDefaults.standard.string(forKey: "wurzel") != nil
+        guard !gewaehlt, let inhalt = try? fm.contentsOfDirectory(atPath: wurzel.path), inhalt.allSatisfy({ $0 == ".DS_Store" }),
               let res = Bundle.main.resourceURL?.appendingPathComponent("beispiel") else { return }
         try? fm.copyItem(at: res, to: wurzel.appendingPathComponent("Deutsch"))
     }
+
+    static func istOrdner(_ u: URL) -> Bool { var o: ObjCBool = false; return FileManager.default.fileExists(atPath: u.path, isDirectory: &o) && o.boolValue }
+    /// Was als Seite aufgeht; alles andere zeigt die Code-Ansicht.
+    static func istSeite(_ u: URL) -> Bool { ["md", "markdown"].contains(u.pathExtension.lowercased()) }
 
     enum Namensfehler { case leer, zeichen, vorhanden }
     /// Titel oder Ordnername: die eine Regel für Blatt, Umbenennen und neuen Ordner. `ausser` = die Datei, die umbenannt wird.

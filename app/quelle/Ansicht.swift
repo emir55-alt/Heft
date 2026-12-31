@@ -41,6 +41,7 @@ struct Wurzel: View {
             .help(T("Seitenleiste ein/aus (⌃⌘S)", "Toggle Sidebar (⌃⌘S)")).accessibilityLabel(T("Seitenleiste ein/aus", "Toggle Sidebar"))
             .padding(.leading, knopfX).padding(.top, 16)
         }
+        .overlay { TresorWahl(m: m, t: m.tresore, x: knopfX + 42, zu: zu) }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { _ in vollbild = true }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { _ in vollbild = false }
         .background(Color(nsColor: Farbe.grund)).ignoresSafeArea()
@@ -60,7 +61,7 @@ struct Werkzeugleiste: View {
         let stufe = Self.stufe(breite, ordner: ordner, name: name)
         HStack(spacing: 10) {
             if let s, let ordner, let name, stufe < 4 {
-                Button { m.oeffneFach(m.fach(von: s)) } label: { HStack(spacing: 6) {
+                Button { if Heft.rel(s).isEmpty { NSWorkspace.shared.activateFileViewerSelecting([s]) } else { m.oeffneFach(m.fach(von: s)) } } label: { HStack(spacing: 6) {
                     if stufe == 0 {
                         Text(ordner).foregroundColor(Farbe.t(0.45))
                         Text("/").foregroundColor(Farbe.t(0.3))

@@ -24,6 +24,7 @@ final class Heft: ObservableObject {
     @Published var ungesichert = false
     @Published var verlauf = false            // Verlauf-Panel (⌘Y)
     let verlaufModell = VerlaufModell()
+    let tresore = TresorModell()
     @Published var vorschau = Vorschau()
     @Published var aktuelleSeite = 1
     @Published var meldung: String?
@@ -249,8 +250,9 @@ final class Heft: ObservableObject {
         let n = roh.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !n.isEmpty, n != alt else { return alt }
         guard sichern() else { return alt }
-        let ziel = s.deletingLastPathComponent().appendingPathComponent(n + ".md")
-        switch Tresor.pruefeName(n, endung: ".md", in: s.deletingLastPathComponent(), ausser: s.lastPathComponent) {   // ausser: nur die Schreibweise ändern geht
+        let endung = "." + s.pathExtension
+        let ziel = s.deletingLastPathComponent().appendingPathComponent(n + endung)
+        switch Tresor.pruefeName(n, endung: endung, in: s.deletingLastPathComponent(), ausser: s.lastPathComponent) {   // ausser: nur die Schreibweise ändern geht
         case .leer, .zeichen: meldung = T("Im Titel sind / : [ ] | nicht erlaubt, und er darf nicht mit „.“ beginnen.", "/ : [ ] | are not allowed in the title, and it must not start with “.”."); return alt
         case .vorhanden: meldung = T("„\(n)“ gibt es schon.", "“\(n)” already exists."); return alt
         case nil: break
@@ -258,7 +260,7 @@ final class Heft: ObservableObject {
         let altRel = Verweise.rel(s)
         do { try FileManager.default.moveItem(at: s, to: ziel) } catch { meldung = error.localizedDescription; return alt }
         seite = ziel; meldung = rettung
-        let z = verweiseNachziehen(von: altRel, auf: n)
+        let z = Self.rel(ziel).isEmpty ? 0 : verweiseNachziehen(von: altRel, auf: n)   // Seite außerhalb des Tresors: gleichnamige Verweise meinen nicht sie
         neuLesen()
         if z > 0 { meldung = T("\(z) Verweis\(z == 1 ? "" : "e") auf „\(n)“ angepasst.", "Updated \(z) link\(z == 1 ? "" : "s") to “\(n)”.") }
         return n
@@ -334,7 +336,7 @@ final class Heft: ObservableObject {
         let war = seite?.path, hinweis = titelUebernehmen()
         if url.path == war, let s = seite { url = s }   // die offene Seite selbst wurde gerade umbenannt
         guard sichern() else { return }
-        if url.pathExtension.lowercased() != "md" { code = url; folge(url); meldung = rettung ?? hinweis; return }
+        if !Tresor.istSeite(url) { code = url; folge(url); meldung = rettung ?? hinweis; return }
         code = nil
         guard let daten = try? Data(contentsOf: url), let t = String(data: daten, encoding: .utf8) else { meldung = rettung ?? T("„\(url.lastPathComponent)“ lässt sich nicht lesen.", "“\(url.lastPathComponent)” cannot be read."); return }
         meldung = rettung ?? hinweis
@@ -369,7 +371,7 @@ final class Heft: ObservableObject {
     @discardableResult
     func loeschen(_ url: URL) -> URL? {
         guard sichern() else { return nil }
-        let name = url.pathExtension.lowercased() == "md" ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
+        let name = Tresor.istSeite(url) ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
         let drin = { (u: URL?) in u.map { $0.path == url.path || $0.path.hasPrefix(url.path + "/") } ?? false }
         var weg: NSURL?
         do { try FileManager.default.trashItem(at: url, resultingItemURL: &weg) } catch { meldung = T("Löschen fehlgeschlagen: ", "Delete failed: ") + error.localizedDescription; return nil }
@@ -382,22 +384,31 @@ final class Heft: ObservableObject {
         return weg as URL?
     }
 
-    /// Anderen Ordner als Tresor nehmen (Ablage > Ordner wählen… oder Klick auf den Pfad links oben). Bleibt über Neustarts.
+    /// Vorhandenen Ordner als Tresor öffnen (Tresorname links oben oder Ablage > Ordner als Tresor öffnen…).
     func ordnerWaehlen() {
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
-        p.directoryURL = Tresor.wurzel; p.prompt = T("Als Heft-Ordner nehmen", "Use as Heft Folder")
-        p.message = T("Welcher Ordner soll in Heft erscheinen? Notizen und Skripte darin werden angezeigt.", "Which folder should appear in Heft? Notes and scripts inside it are shown.")
-        guard p.runModal() == .OK, let u = p.url else { return }
+        p.directoryURL = Tresor.wurzel.deletingLastPathComponent(); p.prompt = T("Öffnen", "Open")
+        p.message = T("Ordner als Tresor öffnen: Heft zeigt die Markdown-Seiten darin und verändert nichts, bis du schreibst.", "Open a folder as a vault: Heft shows the Markdown pages inside it and changes nothing until you write.")
+        if p.runModal() == .OK, let u = p.url { wechsleTresor(u) }
+    }
+
+    /// Bleibt über Neustarts. false = nichts gewechselt (Ordner weg oder die offene Seite ließ sich nicht sichern).
+    @discardableResult func wechsleTresor(_ u: URL) -> Bool {
+        guard Tresor.istOrdner(u) else { tresore.frischeAuf(); meldung = T("Den Ordner „\(u.lastPathComponent)“ gibt es nicht mehr.", "The folder “\(u.lastPathComponent)” no longer exists."); return false }
+        if TresorModell.gleich(u, Tresor.wurzel) { tresorZu(); return true }
         titelUebernehmen()
-        guard sichern() else { return }
-        UserDefaults.standard.set(u.path, forKey: "wurzel")
+        guard sichern() else { return false }
+        Tresor.setze(u)
         sichernTimer?.invalidate(); vorschauTimer?.invalidate(); lauf += 1; laedt = false   // laufende Vorschau des alten Ordners verwerfen
-        seite = nil; code = nil; text = ""; ungesichert = false; meldung = rettung; modus = .schreiben; vorschau = Vorschau()
-        fachOffen = nil; ziel = ""; aufgeklappt = []; blattTitel = nil
+        seite = nil; code = nil; text = ""; ungesichert = false; meldung = rettung; modus = .schreiben; vorschau = Vorschau(); aktuelleSeite = 1
+        fachOffen = nil; ziel = ""; aufgeklappt = []; blattTitel = nil; blattMeldung = nil
+        Suche.seiten = []   // sonst fände ⌘K bis zum Neulesen Seiten des alten Tresors
         neuLesen()
         beobachter = Beobachter(Tresor.wurzel) { [weak self] in self?.neuLesenHinten() }
         ladeId += 1
+        tresore.aufnehmen(u); tresorZu()
+        return true
     }
 
     /// ⌥⌘↑/↓: vorige/nächste Seite im Fach der offenen Seite, in der Reihenfolge der Leiste (auch aus zugeklappten Projekten).

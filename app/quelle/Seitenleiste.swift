@@ -68,7 +68,7 @@ extension Heft {
         guard blattTitel == nil else { return }
         // Fokus sofort vom Editor nehmen: sonst landen die nächsten Zeichen in der offenen Seite
         if let w = NSApp.windows.first(where: { $0.firstResponder is Textansicht }) { w.makeFirstResponder(nil) }
-        fachOffen = nil; blattMeldung = nil; blattTitel = ""
+        fachOffen = nil; blattMeldung = nil; tresore.schritt = nil; blattTitel = ""
     }
 
     /// Getippt, ohne dass eine Seite offen ist (oder bevor das Titelfeld den Fokus hat): ab ins Blatt.
@@ -83,6 +83,11 @@ extension Heft {
     func blattZu() {
         guard blattTitel != nil else { return }
         blattTitel = nil; blattMeldung = nil
+        fokusInsBlatt()
+    }
+
+    /// Ein Blatt der Leiste ging zu: weiter schreiben, wo man war.
+    func fokusInsBlatt() {
         for w in NSApp.windows { if let v = w.contentView, seite != nil, let tv = Suche.textansicht(v) { w.makeFirstResponder(tv) } }
     }
 

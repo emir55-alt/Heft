@@ -41,6 +41,12 @@ final class App: NSObject, NSApplicationDelegate {
     func application(_ a: NSApplication, open urls: [URL]) {
         for u in urls where u.pathExtension.lowercased() == "docx" { Task { await heft.wordVorlage(u) } }
         for u in urls where u.scheme == "heft" { Verknuepfung.verarbeite(u, heft) }
+        // Doppelklick im Finder: geht auf, wo sie liegt, auch außerhalb des Tresors. Mehrere auf einmal: Heft hat ein Fenster, die letzte bleibt offen.
+        if let u = urls.last(where: { $0.isFileURL && Tresor.istSeite($0) }) {
+            heft.tresorZu(); heft.blattZu()
+            if heft.modus == .graph { withAnimation(Bewegung.auf) { heft.modus = .schreiben } }
+            heft.oeffne(u)
+        }
     }
     func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply {
         heft.titelUebernehmen()
@@ -61,7 +67,8 @@ final class App: NSObject, NSApplicationDelegate {
     /// Esc im Graph: zurück zum Schreiben. Nicht in "Seiten": dort schreibt man weiter, Esc gehört dem Text.
     func esc(_ code: UInt16, _ mods: NSEvent.ModifierFlags) -> Bool {
         guard code == 53, mods.intersection([.command, .option, .control, .shift]).isEmpty, !Suche.offen, !Slash.offen else { return false }
-        if heft.blattTitel != nil { heft.blattZu() }
+        if heft.tresore.schritt != nil { heft.tresorZu() }
+        else if heft.blattTitel != nil { heft.blattZu() }
         else if heft.modus == .graph { zeigeSchreiben() }
         else if heft.fachOffen != nil, !(fenster.firstResponder is NSText) { heft.fachOffen = nil }   // im Text gehört Esc dem Editor
         else { return false }
@@ -70,7 +77,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     /// Tasten, die kein Textfeld bekommt: ohne offene Seite (oder bevor das Titelfeld den Fokus hat) gehen sie ins Blatt.
     func tippe(_ e: NSEvent) -> Bool {
-        guard e.modifierFlags.intersection([.command, .control]).isEmpty, heft.modus != .graph, !Suche.offen, !(fenster.firstResponder is NSText),
+        guard e.modifierFlags.intersection([.command, .control]).isEmpty, heft.modus != .graph, heft.tresore.schritt == nil, !Suche.offen, !(fenster.firstResponder is NSText),
               let z = e.characters, let c = z.unicodeScalars.first, c.value > 32, c.value != 127, !(0xF700...0xF8FF).contains(c.value) else { return false }
         return heft.tippeOhneSeite(z)
     }
@@ -85,12 +92,13 @@ final class App: NSObject, NSApplicationDelegate {
         Task { await heft.wordVorlage(u) }
     }
     @objc func ordnerWaehlen() { heft.ordnerWaehlen() }
+    @objc func neuerTresor() { heft.tresorAuf(.neu) }
     @objc func neuerOrdner() { heft.neuerOrdner() }
     @objc func sucheOeffnen() { Suche.zeige(self) }
     @objc func befehle() { Suche.zeigePalette(self) }
     @objc func leisteUmschalten() {
         let sichtbar = !UI.s.leisteZu || heft.blattTitel != nil
-        heft.blattZu(); UI.s.leisteZu = sichtbar
+        heft.tresorZu(); heft.blattZu(); UI.s.leisteZu = sichtbar
     }
     @objc func verlaufUmschalten() { withAnimation(Bewegung.gleit) { heft.verlauf.toggle() } }
     @objc func websiteExport() { Task { await Website.exportiere(heft) } }
@@ -114,7 +122,7 @@ final class App: NSObject, NSApplicationDelegate {
             m.items.forEach { if $0.action == #selector(App.neueSeite) || $0.action == #selector(App.wordVorlage) || $0.action == #selector(App.pdfSichern) || $0.action == #selector(App.sucheOeffnen) || $0.action == #selector(App.graphUmschalten) { $0.target = self } }
         }
         menue("Heft", [(T("Heft beenden", "Quit Heft"), #selector(NSApplication.terminate(_:)), "q")])
-        menue(T("Ablage", "File"), [(T("Neue Seite", "New Page"), #selector(App.neueSeite), "n"), (T("Tagesnotiz", "Daily Note"), #selector(App.tagesnotiz), "d"), (T("Neuer Ordner…", "New Folder…"), #selector(App.neuerOrdner), "N"), (T("Word-Vorlage öffnen…", "Open Word Template…"), #selector(App.wordVorlage), "o"), (T("Ordner wählen…", "Choose Folder…"), #selector(App.ordnerWaehlen), "O"), (T("PDF sichern", "Save PDF"), #selector(App.pdfSichern), "e"), (T("Suchen…", "Search…"), #selector(App.sucheOeffnen), "k"), (T("Schnellsuche", "Quick Search"), #selector(App.sucheOeffnen), "p"), ("-", nil, ""), (T("Version sichern", "Save Version"), #selector(App.versionSichern), "S"), (T("Automatisch Versionen sichern", "Save Versions Automatically"), #selector(App.autoVersion(_:)), ""), ("-", nil, ""), (T("Als Website exportieren…", "Export as Website…"), #selector(App.websiteExport), ""), (T("Terminal-Befehl installieren…", "Install Terminal Command…"), #selector(App.terminalBefehl), ""), ("-", nil, ""), (T("Fenster schließen", "Close Window"), #selector(NSWindow.performClose(_:)), "w")])
+        menue(T("Ablage", "File"), [(T("Neue Seite", "New Page"), #selector(App.neueSeite), "n"), (T("Tagesnotiz", "Daily Note"), #selector(App.tagesnotiz), "d"), (T("Neuer Ordner…", "New Folder…"), #selector(App.neuerOrdner), "N"), (T("Word-Vorlage öffnen…", "Open Word Template…"), #selector(App.wordVorlage), "o"), (T("Neuer Tresor…", "New Vault…"), #selector(App.neuerTresor), ""), (T("Ordner als Tresor öffnen…", "Open Folder as Vault…"), #selector(App.ordnerWaehlen), "O"), (T("PDF sichern", "Save PDF"), #selector(App.pdfSichern), "e"), (T("Suchen…", "Search…"), #selector(App.sucheOeffnen), "k"), (T("Schnellsuche", "Quick Search"), #selector(App.sucheOeffnen), "p"), ("-", nil, ""), (T("Version sichern", "Save Version"), #selector(App.versionSichern), "S"), (T("Automatisch Versionen sichern", "Save Versions Automatically"), #selector(App.autoVersion(_:)), ""), ("-", nil, ""), (T("Als Website exportieren…", "Export as Website…"), #selector(App.websiteExport), ""), (T("Terminal-Befehl installieren…", "Install Terminal Command…"), #selector(App.terminalBefehl), ""), ("-", nil, ""), (T("Fenster schließen", "Close Window"), #selector(NSWindow.performClose(_:)), "w")])
         menue(T("Ansicht", "View"), [(T("Schreiben", "Write"), #selector(App.zeigeSchreiben), "1"), (T("Seiten", "Pages"), #selector(App.zeigeSeiten), "2"), (T("Graph", "Graph"), #selector(App.zeigeGraph), "3"),
                                      (T("Graph ein/aus", "Toggle Graph"), #selector(App.graphUmschalten), "g"), (T("Befehle…", "Command Palette…"), #selector(App.befehle), "P"), (T("Verlauf", "History"), #selector(App.verlaufUmschalten), "y"), (T("Seitenleiste ein/aus", "Toggle Sidebar"), #selector(App.leisteUmschalten), "s"), ("-", nil, ""),
                                      (T("Vorige Seite", "Previous Page"), #selector(App.vorigeSeite), String(UnicodeScalar(NSUpArrowFunctionKey)!)),
