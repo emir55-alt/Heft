@@ -28,7 +28,7 @@ enum Palette {
             }
         }
         if let m = NSApp.mainMenu { gehe(m) }
-        for e in Slash.alle where e.name != "Text" && Suche.fenster?.contentView.flatMap(Suche.textansicht) != nil {   // Blöcke nur, wo es Text gibt, in den sie passen
+        for e in Slash.alle where e.name != "Text" && h?.modus != .graph && Suche.fenster?.contentView.flatMap(Suche.textansicht) != nil {   // Blöcke nur, wo es Text gibt, in den sie passen
             out.append(Fund(url: URL(fileURLWithPath: "/"), name: (e.name.hasPrefix("Vorlage: ") ? "" : "Block: ") + Slash.anzeige(e), pfad: e.kuerzel, ausschnitt: nil, stelle: nil, symbol: e.symbol ?? "text.alignleft", aktion: {
                 guard let cv = Suche.fenster?.contentView, let tv = Suche.textansicht(cv) else { return }
                 Slash.ansicht = tv; Slash.start = tv.selectedRange().location; Slash.waehle(e)

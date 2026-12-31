@@ -37,6 +37,9 @@ enum TestlaufPalette {
         await t.warte(0.3)
         pruefe("Return führt Graph aus", a.heft.modus == .graph)
         pruefe("Palette zu", !Suche.offen)
+        a.befehle(); Suche.setze("Tabelle")
+        pruefe("im Graph keine Blöcke, die nichts tun", !nameVon().contains { $0.hasPrefix("Block: ") })
+        Suche.schliesse()
         a.zeigeSchreiben()
         await t.warte(0.5)
 
