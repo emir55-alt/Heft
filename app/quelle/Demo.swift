@@ -79,6 +79,21 @@ enum Demo {
             m.modus = .graph; await t.warte(3)
             log("graph"); await t.warte(3); log("fertig"); return true
         }
+        if let name = ProcessInfo.processInfo.environment["HEFT_DEMO_SLASH"] {   // "/"-Menü zum Filmen: auf, Pfeile, filtern, zurück, zu; Wert = Name der Seite. HEFT_DEMO_ENDE=1: am Seitenende, dort geht es nach oben auf
+            guard let k = t.suche(m.baum, name), let tv = t.findeText(a.fenster.contentView!) else { print("DEMO abgebrochen: keine Seite \(name)"); exit(2) }
+            m.waehle(k); await t.warte(1.5); a.fenster.makeFirstResponder(tv)
+            func tippe(_ s: String) { tv.insertText(s, replacementRange: tv.selectedRange()) }
+            let s = tv.string as NSString, ende = ProcessInfo.processInfo.environment["HEFT_DEMO_ENDE"] != nil
+            tv.setSelectedRange(NSRange(location: ende ? s.length : NSMaxRange(s.lineRange(for: NSRange(location: 0, length: 0))), length: 0)); tippe("\n"); tv.scrollRangeToVisible(tv.selectedRange()); await t.warte(1.5)
+            for _ in 0..<2 {
+                log("auf"); tippe("/"); await t.warte(1.2)
+                log("pfeile"); for _ in 0..<5 { _ = Slash.taste(125); await t.warte(0.14) }; await t.warte(0.6)
+                log("filtern"); tippe("t"); await t.warte(0.25); tippe("a"); await t.warte(0.9)
+                log("zurueck"); tv.deleteBackward(nil); await t.warte(0.25); tv.deleteBackward(nil); await t.warte(0.9)
+                log("zu"); _ = Slash.taste(53); await t.warte(0.8); tv.deleteBackward(nil); await t.warte(0.6)
+            }
+            log("fertig"); return true
+        }
         if let name = ProcessInfo.processInfo.environment["HEFT_DEMO_FILM"] {   // README-Film; Wert = Name der Seite. Dunkel, Englisch und Leiste zu kommen als Startargumente, damit nichts in den Einstellungen landet.
             m.modus = .graph; await t.warte(1); Suche.zeige(a); await t.warte(0.8); Suche.schliesse(); m.modus = .schreiben; await t.warte(0.8)   // einmal vorab öffnen: Ladebalken gibt es nur beim allerersten Mal
             guard let k = t.suche(m.baum, name), let tv = t.findeText(a.fenster.contentView!) else { print("DEMO abgebrochen: keine Seite \(name)"); exit(2) }
