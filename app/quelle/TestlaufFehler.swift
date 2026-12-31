@@ -169,6 +169,13 @@ enum TestlaufFehler {
         await oeffne(s10b); tippe("d"); m.sichern()
         pruefe("10 gemischte Datei unverändert gelassen", lies(s10b) == "a\r\nb\nc\r\nd", lies(s10b).debugDescription)
 
+        // 16 Sehr langer Dateiname, Bildpfad mit Prozentzeichen
+        let s16 = datei("s16/" + String(repeating: "a", count: 250) + ".md", "kurz")
+        await oeffne(s16); tippe(" neu"); m.sichern()
+        pruefe("16 langer Name wird gesichert", lies(s16).contains("neu") && (try? FileManager.default.contentsOfDirectory(atPath: s16.deletingLastPathComponent().path).count) == 1, lies(s16).debugDescription)
+        try? Bilder.png(NSImage(systemSymbolName: "star", accessibilityDescription: nil)!.tiffRepresentation!)!.write(to: s16.deletingLastPathComponent().appendingPathComponent("Übung 1.png"))
+        pruefe("16 Bild mit %C3%9C im Pfad", Bilder.bild("%C3%9Cbung%201.png") != nil && Bilder.bild("Übung 1.png") != nil)
+
         // 11 Umbenennen lässt Code in Ruhe
         let z11 = datei("s11/Zielseite.md", "z\n")
         let code = "`[[Zielseite]]` und ``a ` [[Zielseite]]``\n\n```\n[[Zielseite]]\n```\n\n~~~~\n~~~\n[[Zielseite]]\n~~~~\n\n> ```\n> [[Zielseite]]\n> ```\n"

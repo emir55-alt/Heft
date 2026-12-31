@@ -14,7 +14,7 @@ enum Sichern {
     static func schreibe(_ text: String, nach url: URL) throws {
         let daten = Data(text.utf8)
         let url = url.resolvingSymlinksInPath()   // ein Symlink bleibt einer, geschrieben wird sein Ziel
-        let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).heft-tmp")
+        let tmp = url.deletingLastPathComponent().appendingPathComponent(".heft-tmp-\(UUID().uuidString)")   // ohne den Seitennamen: der darf selbst schon 255 Zeichen lang sein
         defer { try? FileManager.default.removeItem(at: tmp) }
         try daten.write(to: tmp)
         guard try Data(contentsOf: tmp) == daten else { throw SichernFehler(text: T("Die geschriebene Datei weicht vom Text ab.", "The written file differs from the text.")) }
