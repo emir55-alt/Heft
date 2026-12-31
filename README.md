@@ -27,7 +27,7 @@ The page on the right is typeset by [Typst](https://typst.app) every time you pa
 
 ## Install
 
-1. Download `Heft-0.3.1.zip` from the [latest release](https://github.com/emir55-alt/Heft/releases/latest), unzip it and move **Heft** to Applications.
+1. Download `Heft-0.3.2.zip` from the [latest release](https://github.com/emir55-alt/Heft/releases/latest), unzip it and move **Heft** to Applications.
 2. Open it once. macOS will refuse, because the app is not notarized by Apple.
 3. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
 
@@ -146,7 +146,7 @@ Measured on an M5 MacBook on battery. The table compares both versions side by s
 
 ## Good to know
 
-- **It's version 0.3.1.** Keep your notes in Git or a backup, as you would with any young editor.
+- **It's version 0.3.2.** Keep your notes in Git or a backup, as you would with any young editor.
 - **Hyphenation is German by default.** For English pages, click **Default** under the page title and change any setting. That puts a `formatvorlage.toml` in the folder. Set `sprache = "en"` and `region = "US"` in it.
 - **The default font is Calibri**, which comes with Microsoft Word. Without it, Heft uses Helvetica Neue. The raven calls this an upgrade.
 - **Heft brings a German example folder** called `Deutsch`, but only when `~/Heft` is empty.
