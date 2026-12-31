@@ -14,7 +14,7 @@ enum Kern {
 }
 
 private nonisolated final class Dienst: @unchecked Sendable {   // alles Veränderliche nur unter `sperre`
-    private var dienst: (p: Process, ein: FileHandle, aus: FileHandle)?
+    private var dienst: (p: Process, ein: FileHandle, aus: FileHandle, wurzel: String)?
     private var puffer = Data()
     private var auftrag = 0
     private let sperre = NSLock()
@@ -36,20 +36,24 @@ private nonisolated final class Dienst: @unchecked Sendable {   // alles Veränd
         dienst?.p.terminate(); dienst = nil; puffer = Data()
     }
 
-    private func starte() -> Bool {
+    /// Der Kern kennt die Einstellung der App nicht: ohne HEFT_ROOT suchte er Vorlagen in ~/Heft statt im offenen Tresor.
+    private static func umgebung(_ wurzel: String) -> [String: String] { ProcessInfo.processInfo.environment.merging(["HEFT_ROOT": wurzel]) { $1 } }
+
+    private func starte(_ wurzel: String) -> Bool {
         let p = Process(), i = Pipe(), o = Pipe()
         p.executableURL = Kern.programm
-        p.arguments = ["dienst"]
+        p.arguments = ["dienst"]; p.environment = Self.umgebung(wurzel)
         p.standardInput = i; p.standardOutput = o; p.standardError = FileHandle.nullDevice
         guard (try? p.run()) != nil else { return false }
-        dienst = (p, i.fileHandleForWriting, o.fileHandleForReading)
+        dienst = (p, i.fileHandleForWriting, o.fileHandleForReading, wurzel)
         puffer = Data()
         return true
     }
 
     private func ueberDienst(_ args: [String]) -> [String: Any]? {
         guard args.count >= 3 else { return nil }
-        if dienst == nil || !dienst!.p.isRunning { beendeDienst(); guard starte() else { return nil } }
+        let wurzel = Tresor.wurzel.path
+        if dienst == nil || !dienst!.p.isRunning || dienst!.wurzel != wurzel { beendeDienst(); guard starte(wurzel) else { return nil } }
         var job: [String: Any] = ["cmd": args[0], "md": args[1], "out": args[2]]
         if args.count == 5, args[3] == "--text" { job["text"] = args[4] }
         guard var d = try? JSONSerialization.data(withJSONObject: job) else { return nil }
@@ -69,7 +73,7 @@ private nonisolated final class Dienst: @unchecked Sendable {   // alles Veränd
     private func einzeln(_ args: [String]) -> [String: Any] {
         let p = Process()
         p.executableURL = Kern.programm
-        p.arguments = args
+        p.arguments = args; p.environment = Self.umgebung(Tresor.wurzel.path)
         let o = Pipe()
         p.standardOutput = o
         p.standardError = FileHandle.nullDevice
