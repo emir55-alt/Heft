@@ -25,16 +25,17 @@ enum TestlaufB {
             Slash.schliesse()
             // Kleines Fenster: das Menü bleibt drin, und die gewählte Zeile ist immer ganz zu sehen
             let gross = a.fenster.frame; a.fenster.setFrame(NSRect(origin: gross.origin, size: NSSize(width: gross.width, height: 520)), display: true); await t.warte(0.3)
-            tv.setSelectedRange(NSRange(location: NSMaxRange(h) + 3, length: 0)); Slash.pruefe(tv); await t.warte(0.3)
+            tv.setSelectedRange(NSRange(location: NSMaxRange(h) + 3, length: 0)); Slash.pruefe(tv); await t.warte(0.6)
             func drin() -> Bool {
                 guard let m = Slash.menue as? NSGlassEffectView, let r = m.contentView?.subviews.first as? MenueRolle, let d = r.documentView else { return false }
-                let y = d.frame.height - 5 - 26 - 32 * CGFloat(Slash.wahl + 1)
+                let y = 5 + 26 + 32 * CGFloat(Slash.wahl)
+                guard d.isFlipped else { return false }
                 return tv.visibleRect.contains(m.frame) && r.documentVisibleRect.insetBy(dx: 0, dy: -0.5).contains(NSRect(x: 0, y: y, width: 1, height: 32))
             }
             pruefe("kleines Fenster: Menü passt und rollt", drin() && Slash.menue!.frame.height < 5 * 2 + 26 + 32 * CGFloat(Slash.treffer.count))
-            _ = Slash.taste(126); await t.warte(0.1); t.bild("slash-klein.png")
+            _ = Slash.taste(126); await t.warte(0.6); t.bild("slash-klein.png")
             pruefe("↑ springt zum letzten Eintrag, der ist zu sehen", Slash.wahl == Slash.treffer.count - 1 && drin())
-            _ = Slash.taste(125); await t.warte(0.1)
+            _ = Slash.taste(125); await t.warte(0.6)
             pruefe("↓ zurück zum ersten, der ist zu sehen", Slash.wahl == 0 && drin())
             Slash.schliesse(); a.fenster.setFrame(gross, display: true); await t.warte(0.3)
             tv.undoManager?.undo()
@@ -44,6 +45,14 @@ enum TestlaufB {
             let n = Slash.treffer.count, w0 = Slash.wahl
             pruefe("Tab = nächster Eintrag", Slash.taste(48) && Slash.wahl == (w0 + 1) % n)
             pruefe("Shift-Tab = voriger Eintrag", Slash.taste(48, shift: true) && Slash.wahl == w0)
+            for _ in 0..<5 { _ = Slash.taste(125) }
+            let vorher = Slash.menue
+            tv.insertText("ta", replacementRange: tv.selectedRange())
+            pruefe("Neuer Filter wählt wieder den ersten Treffer, dasselbe Menü", Slash.wahl == 0 && Slash.treffer.first?.name == "Tabelle" && Slash.menue === vorher)
+            await t.warte(0.6)
+            pruefe("Menü schrumpft auf die Treffer (\(Slash.menue!.frame.height))", Slash.menue!.frame.height == Slashmenue.hoehe(Slash.treffer.count))
+            pruefe("in Ruhe läuft kein Bildtakt", Slash.fahrt != nil && Slash.fahrt?.takt == nil)
+            tv.deleteBackward(nil); tv.deleteBackward(nil)
             tv.insertText("auf", replacementRange: tv.selectedRange())
             pruefe("Filter \"auf\" lässt nur Aufgabe", Slash.treffer.map(\.name) == ["Aufgabe"])
             pruefe("Return wird verbraucht", Slash.taste(36))
@@ -53,6 +62,10 @@ enum TestlaufB {
             pruefe("Esc schließt", Slash.taste(53) && !Slash.offen)
             tv.insertText("x", replacementRange: tv.selectedRange())
             pruefe("nach Esc kein Wiederöffnen am selben \"/\"", !Slash.offen)
+            tv.deleteBackward(nil); tv.deleteBackward(nil); tv.insertText("/", replacementRange: tv.selectedRange())
+            pruefe("\"/\" gelöscht und neu getippt öffnet wieder", Slash.offen)
+            _ = Slash.taste(53); await t.warte(0.6)
+            pruefe("eingerolltes Menü ist weg", !tv.subviews.contains { $0 is NSGlassEffectView })
             tv.insertText("\n/seit", replacementRange: tv.selectedRange())
             pruefe("Seitenumbruch gefunden", Slash.treffer.map(\.name) == ["Seitenumbruch"])
             _ = Slash.taste(36)

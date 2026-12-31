@@ -3,24 +3,6 @@
 import AppKit
 import QuartzCore
 
-final class MenueAnsicht: NSView {
-    var zeileVon: (NSPoint) -> Int? = { _ in nil }
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
-    }
-    override func mouseMoved(with e: NSEvent) { if let i = zeileVon(convert(e.locationInWindow, from: nil)), i != Slash.wahl { Slash.wahl = i; Slash.zeige() } }
-    override func mouseDown(with e: NSEvent) { if let i = zeileVon(convert(e.locationInWindow, from: nil)) { Slash.klick(i) } }
-}
-
-/// Passt alles hinein, rollt die Seite darunter weiter wie bisher.
-final class MenueRolle: NSScrollView {
-    override func scrollWheel(with e: NSEvent) {
-        if let d = documentView, d.frame.height > frame.height { super.scrollWheel(with: e) } else { nextResponder?.scrollWheel(with: e) }
-    }
-}
-
 enum Slash {
     struct Eintrag { let name: String; let symbol: String?; let kuerzel: String; let md: String; let zeile: Bool; var suche = ""; var zurueck = 0 }
     static let englisch = ["Überschrift 1": "Heading 1", "Überschrift 2": "Heading 2", "Überschrift 3": "Heading 3", "Liste": "Bulleted List", "Nummerierte Liste": "Numbered List", "Aufgabe": "To-do", "Zitat": "Quote", "Tabelle": "Table", "Bild": "Image", "Code-Block": "Code Block", "Hinweis": "Callout", "Ausklapp-Block": "Toggle", "Trennlinie": "Divider", "Seitenumbruch": "Page Break", "Formel": "Math"]
@@ -53,8 +35,9 @@ enum Slash {
     static var wahl = 0
     static var gewaehlt = false           // mit ↑/↓/Tab selbst ausgesucht
     static var abgelehnt = -1             // mit Esc geschlossener "/"
-    static var menue: NSView?
-    private static var auf = 0.0   // seit wann das Menü offen ist
+    private(set) static var fahrt: Slashmenue?
+    static var menue: NSView? { fahrt?.glas }
+    private static var filter = ""        // neuer Filtertext: der beste Treffer oben ist wieder gewählt
     static var monitor: Any?
     static var mausMonitor: Any?
     static var selBeobachter: Any?
@@ -65,6 +48,7 @@ enum Slash {
     /// Nach jeder Textänderung: "/filter" links vom Cursor suchen, Menü öffnen, aktualisieren oder schließen.
     static func pruefe(_ tv: NSTextView) {
         let s = tv.string as NSString, c = tv.selectedRange().location
+        if abgelehnt >= 0, abgelehnt >= s.length || ![0x2F, 0x5B].contains(s.character(at: abgelehnt)) { abgelehnt = -1 }   // gelöscht: ein neues "/" an derselben Stelle öffnet wieder
         // "[[" in derselben Zeile links vom Cursor, ohne "]" dazwischen: Seitenvorschläge
         let zeile = s.lineRange(for: NSRange(location: c, length: 0)).location
         // in Code bleibt "/" und "[[" reiner Text: Zaun, oder ungerade Zahl Backticks links in der Zeile
@@ -73,13 +57,13 @@ enum Slash {
         let kl = s.range(of: "[[", options: .backwards, range: NSRange(location: zeile, length: c - zeile))
         let vf = kl.length > 0 ? s.substring(with: NSRange(location: NSMaxRange(kl), length: c - NSMaxRange(kl))) : ""
         if kl.length > 0, kl.location != abgelehnt, !vf.contains("]"), !vf.contains("|") {
-            let filter = vf
-            let f = Verweise.falte(filter)
+            let f = Verweise.falte(vf)
             let t = Verweise.alle.filter { f.isEmpty || Verweise.falte($0).contains(f) }.prefix(8).map {
                 Eintrag(name: Verweise.kurz($0), symbol: "doc.text", kuerzel: Verweise.ordnerVon($0), md: "[[\(Verweise.kurz($0))]]", zeile: false)
             }
             guard !t.isEmpty else { schliesse(); return }
-            if start != kl.location || !verweis { wahl = 0 }
+            if start != kl.location || !verweis || vf != filter { wahl = 0; gewaehlt = false }
+            filter = vf
             ansicht = tv; start = kl.location; treffer = Array(t); wahl = min(wahl, t.count - 1); verweis = true
             zeige(); return
         }
@@ -87,12 +71,13 @@ enum Slash {
         var i = c
         while i > 0, c - i < 24, !isSpace(s.character(at: i - 1)) { if s.character(at: i - 1) == 0x2F { break }; i -= 1 }
         guard i > 0, s.character(at: i - 1) == 0x2F, i - 1 != abgelehnt, i - 1 == 0 || isSpace(s.character(at: i - 2)) else { schliesse(); return }
-        let filter = s.substring(with: NSRange(location: i, length: c - i))
+        let f = s.substring(with: NSRange(location: i, length: c - i))
         let o: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        let passt = alle.filter { filter.isEmpty || $0.name.range(of: filter, options: o) != nil || anzeige($0).range(of: filter, options: o) != nil || $0.suche.range(of: filter, options: o) != nil }
-        let t = passt.filter { anzeige($0).range(of: filter, options: o.union(.anchored)) != nil || $0.name.range(of: filter, options: o.union(.anchored)) != nil } + passt.filter { anzeige($0).range(of: filter, options: o.union(.anchored)) == nil && $0.name.range(of: filter, options: o.union(.anchored)) == nil }   // Wortanfang zuerst: "/Ta" -> Tabelle vor Zitat
+        let passt = alle.filter { f.isEmpty || $0.name.range(of: f, options: o) != nil || anzeige($0).range(of: f, options: o) != nil || $0.suche.range(of: f, options: o) != nil }
+        let t = passt.filter { anzeige($0).range(of: f, options: o.union(.anchored)) != nil || $0.name.range(of: f, options: o.union(.anchored)) != nil } + passt.filter { anzeige($0).range(of: f, options: o.union(.anchored)) == nil && $0.name.range(of: f, options: o.union(.anchored)) == nil }   // Wortanfang zuerst: "/Ta" -> Tabelle vor Zitat
         guard !t.isEmpty else { schliesse(); return }
-        if start != i - 1 { wahl = 0 }
+        if start != i - 1 || f != filter { wahl = 0; gewaehlt = false }
+        filter = f
         ansicht = tv; start = i - 1; treffer = t; wahl = min(wahl, t.count - 1)
         zeige()
     }
@@ -141,21 +126,13 @@ enum Slash {
     }
 
     static func schliesse() {
-        if let m = menue {
-            if let l = m.layer, !Bewegung.still {   // schrumpft zurück zum Ankerpunkt (Notch-Schließfeder), ohne Nachfedern
-                let sk = Bewegung.ca(Bewegung.zuF, "transform.scale"); sk.fromValue = 1; sk.toValue = 0.7; sk.isRemovedOnCompletion = false; sk.fillMode = .forwards
-                let o = CABasicAnimation(keyPath: "opacity"); o.fromValue = 1; o.toValue = 0; o.duration = 0.16; o.isRemovedOnCompletion = false; o.fillMode = .forwards
-                l.add(sk, forKey: "zu"); l.add(o, forKey: "zuo")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { m.removeFromSuperview() }
-            } else { Bewegung.takte(0.12, { t in m.alphaValue = 1 - t / 0.12 }, fertig: { m.removeFromSuperview() }) }
-        }
-        menue = nil; start = -1; verweis = false; gewaehlt = false
+        fahrt?.schliesse(); fahrt = nil; start = -1; verweis = false; gewaehlt = false; filter = ""
         if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
         if let m = mausMonitor { NSEvent.removeMonitor(m); mausMonitor = nil }
         if let o = selBeobachter { NotificationCenter.default.removeObserver(o); selBeobachter = nil }
     }
 
-    static func zeige() {
+    static func zeige(rollen: Bool = true) {
         guard let tv = ansicht, tv.window != nil else { return }
         lauf += 1
         if monitor == nil {
@@ -170,96 +147,34 @@ enum Slash {
                 MainActor.assumeIsolated { if offen, let t = ansicht { pruefe(t) } }
             }
         }
-        // Schon offen: Glas und Inhalt behalten und nur die Zeilen tauschen. Neues Glas reißt die Öffnung ab, neuer Inhalt wird von macOS überblendet (Geisterzeilen)
-        let alt = menue as? NSGlassEffectView
-        let breite: CGFloat = 280, kopf: CGFloat = 26, zeile: CGFloat = 32, rand: CGFloat = 5
-        let hoehe = rand * 2 + kopf + zeile * CGFloat(treffer.count)
-        let halter = alt?.contentView ?? NSView()
-        let rolle = halter.subviews.first as? MenueRolle ?? MenueRolle()
-        let v = rolle.documentView as? MenueAnsicht ?? MenueAnsicht(frame: NSRect(x: 0, y: 0, width: breite, height: hoehe))
-        v.subviews.forEach { $0.removeFromSuperview() }
-        v.setFrameSize(NSSize(width: breite, height: hoehe))
-        v.zeileVon = { p in let i = Int(floor((hoehe - rand - kopf - p.y) / zeile)); return p.x >= 0 && p.x <= breite && i >= 0 && i < treffer.count ? i : nil }
-        func text(_ t: String, _ f: NSFont, _ c: NSColor, _ r: NSRect) {
-            let l = NSTextField(labelWithString: t); l.font = f; l.textColor = c; l.frame = r; v.addSubview(l)
-        }
-        // von oben nach unten: Koordinaten mit y nach oben, deshalb von hoehe abziehen
-        text(verweis ? T("Seiten", "Pages") : T("Blöcke", "Blocks"), .systemFont(ofSize: 11, weight: .semibold), Farbe.nt(0.4), NSRect(x: rand + 10, y: hoehe - rand - 22, width: 200, height: 16))
-        for (i, e) in treffer.enumerated() {
-            let y = hoehe - rand - kopf - zeile * CGFloat(i + 1)
-            let an = i == wahl, farbe: NSColor = an ? Farbe.ng() : Farbe.nt(0.88)
-            if an {
-                let h = NSView(frame: NSRect(x: rand, y: y, width: breite - 2 * rand, height: zeile)); h.wantsLayer = true
-                h.layer?.backgroundColor = Farbe.cg(Farbe.nt()); h.layer?.cornerRadius = 7; v.addSubview(h)
-            }
-            if let sy = e.symbol {
-                let iv = NSImageView(image: Zeichen.bild(sy)); iv.contentTintColor = farbe; iv.frame = NSRect(x: rand + 10, y: y + 7, width: 18, height: 18); v.addSubview(iv)
-            } else {
-                let l = NSTextField(labelWithString: e.kuerzel); l.font = .systemFont(ofSize: 11.5, weight: .bold); l.textColor = farbe; l.alignment = .center
-                l.frame = NSRect(x: rand + 7, y: y + 8, width: 24, height: 16); v.addSubview(l)
-            }
-            text(verweis ? e.name : anzeige(e), .systemFont(ofSize: 13), farbe, NSRect(x: rand + 38, y: y + 8, width: 170, height: 17))
-            if !e.kuerzel.isEmpty, e.symbol != nil { let l = NSTextField(labelWithString: e.kuerzel); l.font = .systemFont(ofSize: 12); l.textColor = farbe.withAlphaComponent(0.45); l.alignment = .right; l.lineBreakMode = .byTruncatingHead
-                l.frame = NSRect(x: breite - rand - 70, y: y + 8, width: 60, height: 16); v.addSubview(l) }
-        }
-        // Mehr Einträge als Platz: das Menü rollt, und die halbe Zeile am Rand zeigt, dass es weitergeht
-        func platz() -> (NSRect, Bool) { ort(tv, breite: breite, hoehe: hoehe) { ((($0 - rand - kopf) / zeile - 0.5).rounded(.down) + 0.5) * zeile + rand + kopf } }
-        let (rahmen, unten) = platz()
-        let g = alt ?? NSGlassEffectView(frame: rahmen)
-        func lege(_ r: NSRect) {
-            g.frame = r; halter.setFrameSize(r.size); rolle.frame = halter.bounds
-            let y = hoehe - rand - kopf - zeile * CGFloat(wahl + 1)
-            v.scrollToVisible(NSRect(x: 0, y: y - rand, width: 1, height: zeile + rand + (wahl == 0 ? kopf + rand : 0)))
-        }
-        g.cornerRadius = 12
-        if alt == nil {
-            rolle.drawsBackground = false; rolle.hasVerticalScroller = false; rolle.documentView = v
-            halter.addSubview(rolle); g.contentView = halter; auf = CACurrentMediaTime()
-        }
-        lege(rahmen)
-        if alt == nil { Glas.veredle(g, inhalt: halter); tv.addSubview(g) }
-        menue = g
-        if !Bewegung.still {
-            if alt == nil { oeffnen(g, ankerOben: unten) }
-            if CACurrentMediaTime() - auf < 0.5 { staffle(v) }
-        }
+        let neu = fahrt == nil, m = fahrt ?? Slashmenue()
+        fahrt = m
+        m.setze(treffer, name: { verweis ? $0.name : anzeige($0) }, titel: verweis ? T("Seiten", "Pages") : T("Blöcke", "Blocks"), wahl: wahl)
+        if neu { ankerX = nil; unten = nil }
+        func lege() { let (r, u) = ort(tv, hoehe: Slashmenue.hoehe(treffer.count)); m.lege(r, unten: u, rollen: rollen) }
+        lege()
+        if neu { tv.addSubview(m.glas) }
         // Die Hervorhebung gestaltet den neuen Text erst danach; dann sitzen die Zeilen anders
         let stand = lauf
-        DispatchQueue.main.async { if menue === g, stand == lauf { lege(platz().0) } }
+        DispatchQueue.main.async { if fahrt === m, stand == lauf { if neu { ankerX = nil; unten = nil }; lege() } }
     }
     private static var lauf = 0   // zählt zeige(): ein überholter Nachlauf legt nichts mehr
 
-    /// Platz unter der Cursorzeile, sonst darüber; nie unter die schwebende Werkzeugleiste. Reicht er nirgends, die größere Seite, gekürzt mit `stufe`.
-    private static func ort(_ tv: NSTextView, breite: CGFloat, hoehe: CGFloat, stufe: (CGFloat) -> CGFloat) -> (NSRect, Bool) {
+    // Seite und linke Kante bleiben, solange das Menü offen ist: es wandert beim Tippen nicht mit und klappt nicht um
+    private static var ankerX: CGFloat?, unten: Bool?
+
+    /// Platz unter der Cursorzeile, sonst darüber; nie unter die schwebende Werkzeugleiste. Reicht er nirgends, die größere Seite, gekürzt.
+    private static func ort(_ tv: NSTextView, hoehe: CGFloat) -> (NSRect, Bool) {
         let marke = tv.subviews.first { $0 is NSTextInsertionIndicator }.map(\.frame).flatMap { $0.height > 0 ? $0 : nil }   // die gezeichnete Schreibmarke
         let p = marke ?? (tv as? Textansicht)?.rect(NSRange(location: start, length: 1)) ?? NSRect(x: tv.textContainerOrigin.x, y: tv.visibleRect.midY, width: 0, height: 18)
-        tv.scrollToVisible(p.insetBy(dx: 0, dy: -(hoehe + 12)))
-        let sicht = tv.visibleRect
+        let sicht = tv.visibleRect, breite = Slashmenue.breite
         let drunter = sicht.maxY - 8 - p.maxY - 6, drueber = p.minY - 6 - sicht.minY - 58
-        let unten = hoehe <= drunter || (hoehe > drueber && drunter >= drueber)
-        let raum = max(unten ? drunter : drueber, 120), h = hoehe <= raum ? hoehe : stufe(raum)
+        let u = unten ?? (hoehe <= drunter || (hoehe > drueber && drunter >= drueber)), x = ankerX ?? p.minX
+        unten = u; ankerX = x
+        // Mehr Einträge als Platz: das Menü rollt, und die halbe Zeile am Rand zeigt, dass es weitergeht
+        let raum = max(u ? drunter : drueber, 120), fest = Slashmenue.rand + Slashmenue.kopf, z = Slashmenue.zeile
+        let h = hoehe <= raum ? hoehe : (((raum - fest) / z - 0.5).rounded(.down) + 0.5) * z + fest
         // tv ist flipped, das Menü wird über seinen Rahmen platziert
-        return (NSRect(x: min(max(sicht.minX + 8, p.minX), sicht.maxX - breite - 8), y: unten ? p.maxY + 6 : p.minY - 6 - h, width: breite, height: h), unten)
+        return (NSRect(x: min(max(sicht.minX + 8, x), sicht.maxX - breite - 8), y: u ? p.maxY + 6 : p.minY - 6 - h, width: breite, height: h), u)
     }
-
-    /// Quillt federnd von 0,6 aus dem Ankerpunkt (Ecke zur Cursorzeile hin).
-    private static func oeffnen(_ g: NSView, ankerOben: Bool) {
-        g.wantsLayer = true
-        guard let l = g.layer else { return }
-        let f = g.frame, fy: CGFloat = (ankerOben == tvFlipped(g)) ? 0 : 1
-        l.anchorPoint = CGPoint(x: 0, y: fy)
-        l.position = CGPoint(x: f.minX, y: f.minY + fy * f.height)
-        let s = Bewegung.ca(Bewegung.aufF, "transform.scale"); s.fromValue = 0.6; s.toValue = 1
-        let o = CABasicAnimation(keyPath: "opacity"); o.fromValue = 0; o.toValue = 1; o.duration = 0.14
-        l.add(s, forKey: "auf"); l.add(o, forKey: "ein")
-    }
-    /// Einträge gestaffelt, gerechnet ab dem Öffnen: Zeilen, die eine Taste mittendrin tauscht, machen dort weiter.
-    private static func staffle(_ v: NSView) {
-        for (i, sv) in v.subviews.enumerated() {
-            sv.wantsLayer = true
-            let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = 0; a.toValue = 1; a.duration = 0.18; a.beginTime = auf + 0.05 + Double(min(i, 14)) * 0.018; a.fillMode = .backwards
-            sv.layer?.add(a, forKey: "stagger")
-        }
-    }
-    private static func tvFlipped(_ g: NSView) -> Bool { g.superview?.isFlipped ?? false }
 }
