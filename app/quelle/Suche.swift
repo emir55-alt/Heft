@@ -96,7 +96,7 @@ enum Suche {
     static let eingabe = Eingabe()
     static var abo: AnyCancellable?
     static var ladeId = 0
-    static var laedt = false                 // Skelett, solange der Tresor zum ersten Mal eingelesen wird (mind. 250 ms)
+    static var laedt = false                 // Skelett, solange der Tresor zum ersten Mal eingelesen wird
     static var skelett: NSHostingView<Skelett>?
     static var offen: Bool { overlay != nil }
     static var palette = false               // dasselbe Overlay als Befehlspalette (⌘⇧P)
@@ -117,7 +117,6 @@ enum Suche {
     /// Liest alle .md des Tresors im Hintergrund ein (PDF/ und bilder/ fallen schon in Tresor.lies weg).
     static func laden() {
         ladeId += 1; let id = ladeId
-        let t0 = CACurrentMediaTime()
         if seiten.isEmpty { laedt = true }
         var urls: [URL] = []
         func sammle(_ ks: [Knoten]) { for k in ks { if k.ordner { sammle(k.kinder) } else { urls.append(k.url) } } }
@@ -125,8 +124,6 @@ enum Suche {
         let wurzel = Tresor.wurzel.standardizedFileURL.path
         Task.detached {
             let rohe: [(URL, String)] = urls.compactMap { u in (try? String(contentsOf: u, encoding: .utf8)).map { (u, Sichern.lf($0).text) } }
-            let rest = 0.25 - (CACurrentMediaTime() - t0)
-            if await MainActor.run(body: { laedt }) && rest > 0 { try? await Task.sleep(nanoseconds: UInt64(rest * 1e9)) }
             await MainActor.run {
                 guard id == ladeId else { return }
                 laedt = false

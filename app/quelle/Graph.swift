@@ -6,7 +6,7 @@ import AppKit
 final class GraphModell: ObservableObject {
     struct Knoten { var id: String, titel: String, ordner: String, grad: Int, x = 0.0, y = 0.0, vx = 0.0, vy = 0.0, licht = 1.0, ziel = 1.0, grau = 1.0, fix = false, zx = 0.0, zy = 0.0, arm = 0 }
     @Published private(set) var tick = 0
-    @Published private(set) var laedt = false   // Skelett bis die Daten da sind (mind. 250 ms)
+    @Published private(set) var laedt = false   // Skelett bis die Daten da sind
     @Published var verdeckt = false                // Fenster nicht zu sehen: kein Neuzeichnen
     private(set) var knoten: [Knoten] = []
     private(set) var kanten: [(Int, Int)] = []
@@ -84,11 +84,8 @@ final class GraphModell: ObservableObject {
     }
 
     func lade(wurzel: URL) async {
-        let t0 = CACurrentMediaTime()
         if knoten.isEmpty { laedt = true }
         let r = await Task.detached { Kern.rufe(["graph", wurzel.path, ""]) }.value
-        let rest = 0.25 - (CACurrentMediaTime() - t0)
-        if laedt && rest > 0 { try? await Task.sleep(nanoseconds: UInt64(rest * 1e9)) }
         setze(r)
         withAnimation(Bewegung.ueber) { laedt = false }
     }

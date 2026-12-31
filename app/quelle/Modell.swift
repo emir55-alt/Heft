@@ -34,8 +34,7 @@ final class Heft: ObservableObject {
     @Published var meldung: String?
     @Published var pdf = PdfStand.ruhe
     @Published var fehlerN = 0               // zählt PDF-Fehler: löst das Schütteln aus
-    @Published var laedt = false             // Seitenvorschau wird gesetzt (Skelett, mind. 250 ms)
-    private var ladeStart = 0.0
+    @Published var laedt = false             // Seitenvorschau wird gesetzt (Skelett)
 
     @Published private(set) var zurueck: [URL] = []   // ⌘[, das Nächste steht hinten
     @Published private(set) var vor: [URL] = []       // ⌘]
@@ -535,7 +534,7 @@ final class Heft: ObservableObject {
         if !Diagramm.fehlend(text).isEmpty { let t = text; Task { await Diagramm.sorge(t); if seite == s { vorschauLaufen() } }; return }
         lauf += 1
         let mein = lauf
-        if vorschau.bilder.isEmpty { laedt = true; ladeStart = CACurrentMediaTime() }
+        if vorschau.bilder.isEmpty { laedt = true }
         let datei = tmp.appendingPathComponent("text.md"), png = tmp.appendingPathComponent("seiten")
         do { try Data(text.utf8).write(to: datei) } catch { return }
         // Unveränderte Seiten (gleiche Kennung) bleiben, wie sie sind; geänderte im Blick kommen fertig entpackt an, damit nichts aufblitzt
@@ -564,8 +563,7 @@ final class Heft: ObservableObject {
                 } else { v.fehler = r["error"] as? String ?? T("Setzen fehlgeschlagen.", "Layout failed.") ; v.bilder = self.vorschau.bilder }
                 self.vorschau = v
                 Markierung.eins.geaendert?()
-                let rest = max(0, 0.25 - (CACurrentMediaTime() - self.ladeStart))
-                if self.laedt { DispatchQueue.main.asyncAfter(deadline: .now() + rest) { if mein == self.lauf { withAnimation(Bewegung.ueber) { self.laedt = false } } } }
+                if self.laedt { withAnimation(Bewegung.ueber) { self.laedt = false } }
                 if self.aktuelleSeite > max(v.bilder.count, 1) { self.aktuelleSeite = 1 }
             }
         }

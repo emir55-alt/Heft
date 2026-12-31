@@ -269,6 +269,7 @@ private struct Schuettel: ViewModifier {
 struct Skelett: View {
     var zeilen = 6
     var seite = false
+    @State private var da = false
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         TimelineView(.animation(paused: still)) { tl in
@@ -294,6 +295,8 @@ struct Skelett: View {
                 }
             }
         }
+        // erst nach 0,15 s einblenden: sind die Daten vorher da, blitzt nichts auf
+        .opacity(da ? 1 : 0).onAppear { withAnimation(.easeOut(duration: 0.2).delay(0.15)) { da = true } }
         .accessibilityHidden(true)
     }
 }
