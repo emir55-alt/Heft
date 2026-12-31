@@ -321,7 +321,7 @@ extension Textansicht {
             let g = t.size(withAttributes: Self.codeEtikett)
             t.draw(at: NSPoint(x: k.maxX - g.width, y: k.midY - g.height / 2), withAttributes: Self.codeEtikett)
         } else {
-            bild(symbol("doc.on.doc", Farbe.nt(bz.codeHover == c.location ? 0.6 : 0.4), 12), mitte: NSPoint(x: k.midX, y: k.midY))
+            bild(Zeichen.bild("doc.on.doc", 17, Farbe.nt(bz.codeHover == c.location ? 0.6 : 0.4)), mitte: NSPoint(x: k.midX, y: k.midY))
         }
     }
 
@@ -384,13 +384,7 @@ extension Textansicht {
 
     // MARK: Zeichnen
 
-    private func symbol(_ name: String, _ farbe: NSColor, _ pt: CGFloat) -> NSImage? {
-        NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: pt, weight: .regular).applying(NSImage.SymbolConfiguration(paletteColors: [farbe])))
-    }
-
-    private func bild(_ i: NSImage?, mitte: NSPoint) {
-        guard let i else { return }
+    private func bild(_ i: NSImage, mitte: NSPoint) {
         i.draw(in: NSRect(x: mitte.x - i.size.width / 2, y: mitte.y - i.size.height / 2, width: i.size.width, height: i.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 
@@ -415,10 +409,10 @@ extension Textansicht {
                 let o = Hinweise.offenheit(h.kopf.location, offen: h.offen)
                 NSGraphicsContext.saveGraphicsState()
                 let t = NSAffineTransform(); t.translateX(by: x0 + 15, yBy: r.midY); t.rotate(byDegrees: 90 * o); t.concat()
-                bild(symbol("chevron.right", Farbe.nt(0.7), 11), mitte: .zero)
+                bild(Zeichen.bild("chevron.right", 14, Farbe.nt(0.7)), mitte: .zero)
                 NSGraphicsContext.restoreGraphicsState()
             }
-            bild(symbol(Hinweise.symbol(h.typ), Farbe.nt(0.8), 14), mitte: NSPoint(x: x0 + (h.toggle ? 38 : 20), y: r.midY))
+            bild(Zeichen.bild(Hinweise.symbol(h.typ), 19, Farbe.nt(0.8)), mitte: NSPoint(x: x0 + (h.toggle ? 38 : 20), y: r.midY))
         }
         let para = s.paragraphRange(for: NSRange(location: min(selectedRange().location, s.length), length: 0))
         for l in gestaltung.linien where NSMaxRange(l) <= s.length && nah.trifft(l) && !NSLocationInRange(l.location, para) {

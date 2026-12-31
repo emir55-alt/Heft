@@ -41,7 +41,7 @@ struct VerlaufPanel: View {
             HStack {
                 Text(T("Verlauf", "History")).font(.system(size: 13, weight: .semibold))
                 Spacer()
-                Button { withAnimation(Bewegung.gleit) { m.verlauf = false } } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).frame(width: 22, height: 22) }.buttonStyle(Druck())
+                Button { withAnimation(Bewegung.gleit) { m.verlauf = false } } label: { Zeichen("xmark", 14).frame(width: 22, height: 22) }.buttonStyle(Druck()).accessibilityLabel(T("Schließen", "Close"))
             }
             if let h = v.hinweis {
                 Text(h).font(.system(size: 12)).foregroundColor(Farbe.t(0.55)).fixedSize(horizontal: false, vertical: true)

@@ -72,6 +72,12 @@ enum TestlaufLinks {
         Verknuepfung.installiere(m)
         pruefe("echte Datei wird nicht überschrieben", (try? String(contentsOf: link, encoding: .utf8)) == "meins")
         try? fm.removeItem(at: bin)
+
+        // Jedes Symbol, das die App über eine Tabelle holt, ist auch gezeichnet: ein fehlendes wäre nur eine leere Stelle.
+        let zeichen = Slash.alle.compactMap(\.symbol) + ["note", "tip", "important", "warning", "caution", "question", "info"].map(Hinweise.symbol)
+            + ["folder", "folder.badge.plus", "folder.open", "chevron.up.chevron.down", "chevron.left", "chevron.right", "plus", "xmark", "sidebar.left", "magnifyingglass", "command"]
+        let fehlt = zeichen.filter { !Zeichen.gibtEs($0) }
+        pruefe("alle Symbole gezeichnet \(fehlt)", fehlt.isEmpty)
         print(ok ? "ALLES OK" : "FEHLGESCHLAGEN"); exit(ok ? 0 : 1)
     }
 }

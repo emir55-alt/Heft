@@ -39,9 +39,7 @@ final class Trefferliste: NSView {
             if an { Farbe.nt().setFill(); NSBezierPath(roundedRect: NSRect(x: 5, y: y + 1, width: bounds.width - 10, height: Self.zeile - 2), xRadius: 7, yRadius: 7).fill() }
             let haupt: NSColor = an ? Farbe.ng() : Farbe.nt(0.9), grau: NSColor = an ? Farbe.ng(0.5) : Farbe.nt(0.45)
             let sy = f.symbol ?? (f.stelle == nil ? "doc.text" : "text.alignleft")
-            if let b = NSImage(systemSymbolName: sy, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .regular)) {
-                let t = b.tinted(haupt.withAlphaComponent(0.75)); t.draw(in: NSRect(x: 16, y: y + 8, width: 18, height: 18))
-            }
+            Zeichen.bild(sy, 18, haupt.withAlphaComponent(0.75)).draw(in: NSRect(x: 16, y: y + 8, width: 18, height: 18), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             let pfad = NSAttributedString(string: f.pfad, attributes: [.font: NSFont.systemFont(ofSize: 11.5), .foregroundColor: grau])
             let pw = min(pfad.size().width, 130)
             pfad.draw(in: NSRect(x: bounds.width - 16 - pw, y: y + 9, width: pw, height: 16))
@@ -62,13 +60,6 @@ final class Trefferliste: NSView {
             text.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: text.length))
             text.draw(in: links)
         }
-    }
-}
-
-private extension NSImage {
-    func tinted(_ c: NSColor) -> NSImage {
-        let n = NSImage(size: size, flipped: false) { r in self.draw(in: r); c.set(); r.fill(using: .sourceAtop); return true }
-        return n
     }
 }
 
@@ -243,9 +234,7 @@ enum Suche {
         feld.font = .systemFont(ofSize: 17); feld.textColor = Farbe.nt()
         feld.placeholderAttributedString = NSAttributedString(string: palette ? T("Befehl suchen", "Search commands") : T("Seite oder Text suchen", "Search pages or text"), attributes: [.font: NSFont.systemFont(ofSize: 17), .foregroundColor: Farbe.nt(0.35)])
         feld.delegate = eingabe
-        let bild = NSImage(systemSymbolName: palette ? "command" : "magnifyingglass", accessibilityDescription: nil)!.withSymbolConfiguration(.init(pointSize: 15, weight: .regular))!
-        let lupeBild = NSImageView(image: bild)
-        lupeBild.imageScaling = .scaleNone; lupeBild.imageAlignment = .alignCenter   // sonst verzerrt in 20x20
+        let lupeBild = NSImageView(image: Zeichen.bild(palette ? "command" : "magnifyingglass", 22))
         lupeBild.contentTintColor = Farbe.nt(0.5); lupeBild.frame = NSRect(x: 16, y: 0, width: 22, height: 22)
         liste.frame = NSRect(x: 0, y: 0, width: breite, height: 0)
         liste.klick = { i in wahl = i; Task { await bestaetige() } }

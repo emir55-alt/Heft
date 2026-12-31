@@ -36,7 +36,7 @@ struct Wurzel: View {
         }
         .overlay(alignment: .topLeading) {
             Button { delegate.leisteUmschalten() } label: {
-                Image(systemName: "sidebar.left").font(.system(size: 13)).foregroundColor(Farbe.t(0.86)).frame(width: 32, height: 32).contentShape(Circle())
+                Zeichen("sidebar.left").foregroundColor(Farbe.t(0.86)).frame(width: 32, height: 32).contentShape(Circle())
             }.buttonStyle(GlasKnopf(form: Circle()))
             .help(T("Seitenleiste ein/aus (⌃⌘S)", "Toggle Sidebar (⌃⌘S)")).accessibilityLabel(T("Seitenleiste ein/aus", "Toggle Sidebar"))
             .padding(.leading, knopfX).padding(.top, 16)
@@ -75,7 +75,7 @@ struct Werkzeugleiste: View {
             GlassEffectContainer(spacing: 10) {
                 HStack(spacing: 10) {
                     Umschalter(m: m, symbole: stufe < 2)
-                    rund("magnifyingglass") { Suche.zeige(delegate) }
+                    rund("magnifyingglass") { Suche.zeige(delegate) }.accessibilityLabel(T("Suchen", "Search"))
                         .opacity(ui.sucheOffen ? 0 : 1).animation(Bewegung.ueber, value: ui.sucheOffen)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ui.lupe = $0 }
                     SprachKnopf(ui: ui)
@@ -98,7 +98,7 @@ struct Werkzeugleiste: View {
         let ganz = name.map { 28 + w($0, 13) + w(ordner ?? "", 13, .regular) + w("/", 13, .regular) + 12 }
         let kurz = name.map { 28 + min(w($0, 13), 100) }   // länger kürzt er selbst, nie bis zur leeren Kapsel
         return (0..<4).first { n in
-            let umschalter = segmente + 10 + (n < 2 ? 40 : 0)   // Ränder und Lücken, mit Symbolen je 20 mehr
+            let umschalter = segmente + 10 + (n < 2 ? 46 : 0)   // Ränder und Lücken, mit Symbolen je 23 mehr
             let pfad = (n == 0 ? ganz : kurz).map { $0 + 10 } ?? 0
             return 32 + pfad + umschalter + 3 * 42 + 10 + (n < 3 ? 106 : 34) <= breite
         } ?? 4
@@ -106,8 +106,7 @@ struct Werkzeugleiste: View {
 
     private func rund(_ symbol: String, _ tun: @escaping () -> Void) -> some View {
         Button(action: tun) {
-            Image(systemName: symbol).font(.system(size: 13)).contentTransition(.symbolEffect(.replace))
-                .foregroundColor(Farbe.t(0.86)).frame(width: 32, height: 32).contentShape(Circle())
+            Zeichen(symbol).foregroundColor(Farbe.t(0.86)).frame(width: 32, height: 32).contentShape(Circle())
         }.buttonStyle(GlasKnopf(form: Circle()))
     }
 
@@ -116,7 +115,7 @@ struct Werkzeugleiste: View {
         return Button { m.pdfSichern() } label: {
             ZStack {
                 Group {
-                    if rund { Image(systemName: "arrow.down.doc").font(.system(size: 13, weight: .semibold)) }
+                    if rund { Zeichen("arrow.down.doc") }
                     else { Text(T("PDF sichern", "Save PDF")).font(.system(size: 12.5, weight: .semibold)) }
                 }.opacity(ruht ? 1 : 0).scaleEffect(ruht ? 1 : 0.6)
                 ProgressView().controlSize(.small).tint(Farbe.g()).opacity(m.pdf == .laeuft ? 1 : 0).scaleEffect(m.pdf == .laeuft ? 1 : 0.6)
@@ -164,7 +163,7 @@ struct Umschalter: View {
     private func segment(_ t: String, _ symbol: String?, _ modus: Modus) -> some View {
         Button { withAnimation(Bewegung.gleit) { m.modus = modus } } label: {
             HStack(spacing: 6) {
-                if let symbol, symbole { Image(systemName: symbol).font(.system(size: 12)) }
+                if let symbol, symbole { Zeichen(symbol, 17) }
                 Text(t).font(.system(size: 12.5, weight: .semibold)).hidden()
                     .overlay { Text(t).font(.system(size: 12.5, weight: ziel == modus ? .semibold : .regular)).fixedSize() }
             }
@@ -259,7 +258,7 @@ struct Punkt: View {
     }
 }
 
-/// Hell/Dunkel: Symbol morpht Sonne<->Mond und dreht 90° mit Feder (hin und zurück, der Mond steht immer aufrecht), kurzer Klickring, dann wächst der Kreis (Wipe).
+/// Hell/Dunkel: Sonne und Mond tauschen, das eine dreht sich klein weg, das andere mit Feder herein (der Mond steht immer aufrecht), kurzer Klickring, dann wächst der Kreis (Wipe).
 struct ThemaKnopf: View {
     @ObservedObject var ui: UI
     @State private var klick = 0
@@ -270,10 +269,13 @@ struct ThemaKnopf: View {
             withAnimation(Bewegung.gleit) { sonne.toggle() }
             ui.setze(hell: !ui.hell, fenster: delegate.fenster, animiert: true)
         } label: {
-            Image(systemName: sonne ? "sun.max" : "moon").font(.system(size: 13)).contentTransition(.symbolEffect(.replace))
-                .rotationEffect(.degrees(sonne && !Bewegung.still ? 90 : 0)).foregroundColor(Farbe.t(0.86)).frame(width: 32, height: 32).contentShape(Circle())
-        }.buttonStyle(GlasKnopf(form: Circle())).klickring(klick, Circle())
+            ZStack { halb("sun.max", sonne, -90); halb("moon", !sonne, 90) }
+                .foregroundColor(Farbe.t(0.86)).frame(width: 32, height: 32).contentShape(Circle())
+        }.buttonStyle(GlasKnopf(form: Circle())).klickring(klick, Circle()).accessibilityLabel(T("Hell oder dunkel", "Light or dark"))
         .onChange(of: ui.hell) { _, h in if sonne != h { withAnimation(Bewegung.gleit) { sonne = h } } }
+    }
+    private func halb(_ name: String, _ da: Bool, _ weg: Double) -> some View {
+        Zeichen(name).rotationEffect(.degrees(da || Bewegung.still ? 0 : weg)).scaleEffect(da || Bewegung.still ? 1 : 0.3).opacity(da ? 1 : 0)
     }
 }
 

@@ -571,7 +571,7 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
         let m = NSMenu(); m.autoenablesItems = false
         func punkt(_ t: String, _ bild: String, _ an: Bool = true, in ziel: NSMenu? = nil, haken: Bool = false, _ f: @escaping () -> Void) {
             let i = NSMenuItem(title: t, action: #selector(menuPunkt(_:)), keyEquivalent: ""); i.target = self; i.representedObject = Aktion(f); i.isEnabled = an
-            i.image = NSImage(systemSymbolName: bild, accessibilityDescription: nil); i.state = haken ? .on : .off; (ziel ?? m).addItem(i)
+            i.image = Zeichen.bild(bild); i.state = haken ? .on : .off; (ziel ?? m).addItem(i)
         }
         if let r {
             punkt(T("Zeile darüber einfügen", "Insert Row Above"), "arrow.up.to.line") { self.zeileEinfuegen(r) }
@@ -588,7 +588,7 @@ final class TabellenAnsicht: NSView, NSTextFieldDelegate {
             punkt(T("Spalte nach links", "Move Column Left"), "arrow.left", s > 0) { self.verschiebe(.spalte, s, s - 1) }
             punkt(T("Spalte nach rechts", "Move Column Right"), "arrow.right", s + 1 < tab.spalten) { self.verschiebe(.spalte, s, s + 1) }
             let aus = NSMenuItem(title: T("Spalte ausrichten", "Align Column"), action: nil, keyEquivalent: ""), u = NSMenu(); u.autoenablesItems = false
-            aus.image = NSImage(systemSymbolName: "text.alignleft", accessibilityDescription: nil); aus.submenu = u; aus.isEnabled = tab.kopf; m.addItem(aus)
+            aus.image = Zeichen.bild("text.alignleft"); aus.submenu = u; aus.isEnabled = tab.kopf; m.addItem(aus)
             for (t, b, a) in [(T("Links", "Left"), "text.alignleft", NSTextAlignment.left), (T("Mitte", "Center"), "text.aligncenter", .center), (T("Rechts", "Right"), "text.alignright", .right)] {
                 punkt(t, b, in: u, haken: tab.ausrichtung(s) == a) { self.aendere { $0.richteAus(s, a) } }
             }

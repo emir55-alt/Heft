@@ -347,7 +347,7 @@ struct Seitenleiste: View {
             VStack(alignment: .leading, spacing: 0) {
                 Button { m.fachOffen = nil } label: {
                     HStack(spacing: 7) {
-                        Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
+                        Zeichen("chevron.left", 13)
                         Text(T("Alle Fächer", "All subjects")).font(.system(size: 13))
                     }.foregroundColor(Farbe.t(0.6)).padding(.horizontal, 10).frame(height: 28).contentShape(Rectangle())
                 }.buttonStyle(Druck(stufe: 0.95)).padding(.bottom, 2).modifier(Gleitet(da: tief, x: 64, spaet: 0.05))
@@ -408,7 +408,7 @@ struct Seitenleiste: View {
             let rel = oben + "/" + k.url.lastPathComponent, auf = m.aufgeklappt.contains(rel), einzug = 10 + CGFloat(tiefe) * 16
             Button { if auf { m.aufgeklappt.remove(rel) } else { m.aufgeklappt.insert(rel) } } label: {
                 HStack(spacing: 0) {
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundColor(Farbe.t(0.5))
+                    Zeichen("chevron.right", 13).foregroundColor(Farbe.t(0.5))
                         .rotationEffect(.degrees(auf ? 90 : 0)).animation(Bewegung.auf, value: auf).frame(width: 16, alignment: .leading)
                     Text(namen[n]).lineLimit(1).truncationMode(.middle).font(.system(size: 15)).foregroundColor(Farbe.t(0.84))
                     Spacer(minLength: 8)

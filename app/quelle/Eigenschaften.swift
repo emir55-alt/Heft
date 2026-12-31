@@ -119,7 +119,7 @@ struct Kopfzeile: View {
                         // Nur Symbol und Wert: mit offener Seitenansicht ist zu wenig Platz für Beschriftungen
                         Text(m.abgabe.flatMap { Kopf.datum.date(from: $0) }.map(Self.lang) ?? T("Abgabe", "Due")).foregroundColor(Farbe.t(m.abgabe == nil ? 0.5 : 0.86))
                         if m.abgabe != nil {
-                            Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundColor(Farbe.t(0.5))
+                            Zeichen("xmark", 12).foregroundColor(Farbe.t(0.5))
                                 .highPriorityGesture(TapGesture().onEnded { m.entferneAbgabe() })   // Vorrang vor dem Chip-Button: kein Popover
                         }
                     }
@@ -141,7 +141,7 @@ struct Kopfzeile: View {
 
     private func chip<C: View>(_ symbol: String, @ViewBuilder _ inhalt: () -> C) -> some View {
         HStack(spacing: 7) {
-            Image(systemName: symbol).font(.system(size: 12)).foregroundColor(Farbe.t(0.6))
+            Zeichen(symbol, 17).foregroundColor(Farbe.t(0.6))
             inhalt()
         }.lineLimit(1).fixedSize()
         .font(.system(size: 13)).foregroundColor(Farbe.t(0.86))

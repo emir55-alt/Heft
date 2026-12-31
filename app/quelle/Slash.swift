@@ -182,8 +182,8 @@ enum Slash {
                 let h = NSView(frame: NSRect(x: rand, y: y, width: breite - 2 * rand, height: zeile)); h.wantsLayer = true
                 h.layer?.backgroundColor = Farbe.cg(Farbe.nt()); h.layer?.cornerRadius = 7; v.addSubview(h)
             }
-            if let sy = e.symbol, let bild = NSImage(systemSymbolName: sy, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .regular)) {
-                let iv = NSImageView(image: bild); iv.contentTintColor = farbe; iv.frame = NSRect(x: rand + 10, y: y + 7, width: 18, height: 18); v.addSubview(iv)
+            if let sy = e.symbol {
+                let iv = NSImageView(image: Zeichen.bild(sy)); iv.contentTintColor = farbe; iv.frame = NSRect(x: rand + 10, y: y + 7, width: 18, height: 18); v.addSubview(iv)
             } else {
                 let l = NSTextField(labelWithString: e.kuerzel); l.font = .systemFont(ofSize: 11.5, weight: .bold); l.textColor = farbe; l.alignment = .center
                 l.frame = NSRect(x: rand + 7, y: y + 8, width: 24, height: 16); v.addSubview(l)
