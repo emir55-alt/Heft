@@ -35,7 +35,7 @@ cat > "$A/Info.plist" <<P
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Heft-Link</string><key>CFBundleURLSchemes</key><array><string>heft</string></array></dict></array>
-<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Word-Dokument</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array><string>org.openxmlformats.wordprocessingml.document</string></array></dict></array>
+<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Markdown</string><key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Default</string><key>LSItemContentTypes</key><array><string>net.daringfireball.markdown</string></array></dict><dict><key>CFBundleTypeName</key><string>Word-Dokument</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array><string>org.openxmlformats.wordprocessingml.document</string></array></dict></array>
 </dict></plist>
 P
 codesign -s - -f "$A/MacOS/heft-kern" 2>/dev/null

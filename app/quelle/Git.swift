@@ -111,6 +111,7 @@ enum Git {
         let r = commit(wurzel)
         func oben(_ d: URL) -> String { lauf(["rev-parse", "--show-toplevel"], in: d).out.trimmingCharacters(in: .newlines) }
         if r.ok, let o = offen?.deletingLastPathComponent(), case let innen = oben(o), innen != oben(wurzel) {
+            if innen.isEmpty { return (false, T("Diese Seite liegt außerhalb des Tresors und ist nicht gesichert. Übriges: ", "This page is outside the vault and is not saved. Everything else: ") + r.text) }
             let n = URL(fileURLWithPath: innen).lastPathComponent
             return (false, T("Diese Seite ist nicht gesichert: „\(n)“ hat ein eigenes Git. Übriges: ", "This page is not saved: “\(n)” has its own Git. Everything else: ") + r.text)
         }

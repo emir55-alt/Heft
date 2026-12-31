@@ -458,7 +458,7 @@ extension Textansicht {
             addSubview(r); bz.rueck = r
         }
         bz.rueck?.eintraege = []
-        guard let url else { return }
+        guard let url, !Heft.rel(url).isEmpty else { return }
         let w = Tresor.wurzel, rel = Verweise.rel(url)
         Task.detached {
             let j = Kern.rufe(["verweise", w.path, rel])

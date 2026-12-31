@@ -30,6 +30,7 @@ enum Formatvorlage {
 
     /// Fach = oberster Ordner unter dem Tresor (liegt die Seite direkt im Tresor: der Tresor selbst).
     static func fach(fuer md: URL) -> URL {
+        if Heft.rel(md).isEmpty { return md.deletingLastPathComponent() }   // Seite außerhalb des Tresors: ihr eigener Ordner
         let w = Tresor.wurzel.resolvingSymlinksInPath()
         let teile = md.deletingLastPathComponent().resolvingSymlinksInPath().pathComponents.dropFirst(w.pathComponents.count)
         return teile.first.map { w.appendingPathComponent($0) } ?? w
