@@ -14,6 +14,13 @@ final class MenueAnsicht: NSView {
     override func mouseDown(with e: NSEvent) { if let i = zeileVon(convert(e.locationInWindow, from: nil)) { Slash.klick(i) } }
 }
 
+/// Passt alles hinein, rollt die Seite darunter weiter wie bisher.
+final class MenueRolle: NSScrollView {
+    override func scrollWheel(with e: NSEvent) {
+        if let d = documentView, d.frame.height > frame.height { super.scrollWheel(with: e) } else { nextResponder?.scrollWheel(with: e) }
+    }
+}
+
 enum Slash {
     struct Eintrag { let name: String; let symbol: String?; let kuerzel: String; let md: String; let zeile: Bool; var suche = ""; var zurueck = 0 }
     static let englisch = ["Überschrift 1": "Heading 1", "Überschrift 2": "Heading 2", "Überschrift 3": "Heading 3", "Liste": "Bulleted List", "Nummerierte Liste": "Numbered List", "Aufgabe": "To-do", "Zitat": "Quote", "Tabelle": "Table", "Bild": "Image", "Code-Block": "Code Block", "Hinweis": "Callout", "Ausklapp-Block": "Toggle", "Trennlinie": "Divider", "Seitenumbruch": "Page Break", "Formel": "Math"]
@@ -150,6 +157,7 @@ enum Slash {
 
     static func zeige() {
         guard let tv = ansicht, tv.window != nil else { return }
+        lauf += 1
         if monitor == nil {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in MainActor.assumeIsolated { taste(e.keyCode, shift: e.modifierFlags.contains(.shift)) ? nil : e } }
         }
@@ -166,7 +174,9 @@ enum Slash {
         let alt = menue as? NSGlassEffectView
         let breite: CGFloat = 280, kopf: CGFloat = 26, zeile: CGFloat = 32, rand: CGFloat = 5
         let hoehe = rand * 2 + kopf + zeile * CGFloat(treffer.count)
-        let v = alt?.contentView as? MenueAnsicht ?? MenueAnsicht(frame: NSRect(x: 0, y: 0, width: breite, height: hoehe))
+        let halter = alt?.contentView ?? NSView()
+        let rolle = halter.subviews.first as? MenueRolle ?? MenueRolle()
+        let v = rolle.documentView as? MenueAnsicht ?? MenueAnsicht(frame: NSRect(x: 0, y: 0, width: breite, height: hoehe))
         v.subviews.forEach { $0.removeFromSuperview() }
         v.setFrameSize(NSSize(width: breite, height: hoehe))
         v.zeileVon = { p in let i = Int(floor((hoehe - rand - kopf - p.y) / zeile)); return p.x >= 0 && p.x <= breite && i >= 0 && i < treffer.count ? i : nil }
@@ -192,30 +202,44 @@ enum Slash {
             if !e.kuerzel.isEmpty, e.symbol != nil { let l = NSTextField(labelWithString: e.kuerzel); l.font = .systemFont(ofSize: 12); l.textColor = farbe.withAlphaComponent(0.45); l.alignment = .right; l.lineBreakMode = .byTruncatingHead
                 l.frame = NSRect(x: breite - rand - 70, y: y + 8, width: 60, height: 16); v.addSubview(l) }
         }
-        let (rahmen, unten) = ort(tv, breite: breite, hoehe: hoehe)
+        // Mehr Einträge als Platz: das Menü rollt, und die halbe Zeile am Rand zeigt, dass es weitergeht
+        func platz() -> (NSRect, Bool) { ort(tv, breite: breite, hoehe: hoehe) { ((($0 - rand - kopf) / zeile - 0.5).rounded(.down) + 0.5) * zeile + rand + kopf } }
+        let (rahmen, unten) = platz()
         let g = alt ?? NSGlassEffectView(frame: rahmen)
+        func lege(_ r: NSRect) {
+            g.frame = r; halter.setFrameSize(r.size); rolle.frame = halter.bounds
+            let y = hoehe - rand - kopf - zeile * CGFloat(wahl + 1)
+            v.scrollToVisible(NSRect(x: 0, y: y - rand, width: 1, height: zeile + rand + (wahl == 0 ? kopf + rand : 0)))
+        }
         g.cornerRadius = 12
-        if alt == nil { g.contentView = v; auf = CACurrentMediaTime() } else { g.frame = rahmen }
-        Glas.veredle(g, inhalt: v)
-        if alt == nil { tv.addSubview(g) }
+        if alt == nil {
+            rolle.drawsBackground = false; rolle.hasVerticalScroller = false; rolle.documentView = v
+            halter.addSubview(rolle); g.contentView = halter; auf = CACurrentMediaTime()
+        }
+        lege(rahmen)
+        if alt == nil { Glas.veredle(g, inhalt: halter); tv.addSubview(g) }
         menue = g
         if !Bewegung.still {
             if alt == nil { oeffnen(g, ankerOben: unten) }
             if CACurrentMediaTime() - auf < 0.5 { staffle(v) }
         }
         // Die Hervorhebung gestaltet den neuen Text erst danach; dann sitzen die Zeilen anders
-        DispatchQueue.main.async { if menue === g, let tv = ansicht { g.frame.origin = ort(tv, breite: breite, hoehe: hoehe).0.origin } }
+        let stand = lauf
+        DispatchQueue.main.async { if menue === g, stand == lauf { lege(platz().0) } }
     }
+    private static var lauf = 0   // zählt zeige(): ein überholter Nachlauf legt nichts mehr
 
-    /// Platz unter der Cursorzeile, sonst darüber; nie unter die schwebende Werkzeugleiste.
-    private static func ort(_ tv: NSTextView, breite: CGFloat, hoehe: CGFloat) -> (NSRect, Bool) {
+    /// Platz unter der Cursorzeile, sonst darüber; nie unter die schwebende Werkzeugleiste. Reicht er nirgends, die größere Seite, gekürzt mit `stufe`.
+    private static func ort(_ tv: NSTextView, breite: CGFloat, hoehe: CGFloat, stufe: (CGFloat) -> CGFloat) -> (NSRect, Bool) {
         let marke = tv.subviews.first { $0 is NSTextInsertionIndicator }.map(\.frame).flatMap { $0.height > 0 ? $0 : nil }   // die gezeichnete Schreibmarke
         let p = marke ?? (tv as? Textansicht)?.rect(NSRange(location: start, length: 1)) ?? NSRect(x: tv.textContainerOrigin.x, y: tv.visibleRect.midY, width: 0, height: 18)
         tv.scrollToVisible(p.insetBy(dx: 0, dy: -(hoehe + 12)))
         let sicht = tv.visibleRect
-        let unten = p.maxY + 6 + hoehe <= sicht.maxY || p.minY - 6 - hoehe < sicht.minY + 58
+        let drunter = sicht.maxY - 8 - p.maxY - 6, drueber = p.minY - 6 - sicht.minY - 58
+        let unten = hoehe <= drunter || (hoehe > drueber && drunter >= drueber)
+        let raum = max(unten ? drunter : drueber, 120), h = hoehe <= raum ? hoehe : stufe(raum)
         // tv ist flipped, das Menü wird über seinen Rahmen platziert
-        return (NSRect(x: min(max(sicht.minX + 8, p.minX), sicht.maxX - breite - 8), y: unten ? p.maxY + 6 : p.minY - 6 - hoehe, width: breite, height: hoehe), unten)
+        return (NSRect(x: min(max(sicht.minX + 8, p.minX), sicht.maxX - breite - 8), y: unten ? p.maxY + 6 : p.minY - 6 - h, width: breite, height: h), unten)
     }
 
     /// Quillt federnd von 0,6 aus dem Ankerpunkt (Ecke zur Cursorzeile hin).

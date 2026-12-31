@@ -23,6 +23,20 @@ enum TestlaufB {
             await t.warte(0.3)
             t.bild("slash.png")
             Slash.schliesse()
+            // Kleines Fenster: das Menü bleibt drin, und die gewählte Zeile ist immer ganz zu sehen
+            let gross = a.fenster.frame; a.fenster.setFrame(NSRect(origin: gross.origin, size: NSSize(width: gross.width, height: 520)), display: true); await t.warte(0.3)
+            tv.setSelectedRange(NSRange(location: NSMaxRange(h) + 3, length: 0)); Slash.pruefe(tv); await t.warte(0.3)
+            func drin() -> Bool {
+                guard let m = Slash.menue as? NSGlassEffectView, let r = m.contentView?.subviews.first as? MenueRolle, let d = r.documentView else { return false }
+                let y = d.frame.height - 5 - 26 - 32 * CGFloat(Slash.wahl + 1)
+                return tv.visibleRect.contains(m.frame) && r.documentVisibleRect.insetBy(dx: 0, dy: -0.5).contains(NSRect(x: 0, y: y, width: 1, height: 32))
+            }
+            pruefe("kleines Fenster: Menü passt und rollt", drin() && Slash.menue!.frame.height < 5 * 2 + 26 + 32 * CGFloat(Slash.treffer.count))
+            _ = Slash.taste(126); await t.warte(0.1); t.bild("slash-klein.png")
+            pruefe("↑ springt zum letzten Eintrag, der ist zu sehen", Slash.wahl == Slash.treffer.count - 1 && drin())
+            _ = Slash.taste(125); await t.warte(0.1)
+            pruefe("↓ zurück zum ersten, der ist zu sehen", Slash.wahl == 0 && drin())
+            Slash.schliesse(); a.fenster.setFrame(gross, display: true); await t.warte(0.3)
             tv.undoManager?.undo()
             tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
             tv.insertText("\n\n/", replacementRange: tv.selectedRange())
