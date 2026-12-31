@@ -94,7 +94,7 @@ fn index_html(k: &Knoten, tief: bool) -> String {
 
 fn seite_html(titel: &str, wurzel_rel: &str, inhalt: &str) -> String {
     let w = if wurzel_rel.is_empty() { String::new() } else { format!("{wurzel_rel}/") };
-    format!("<!doctype html>\n<html lang=\"de\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{}</title><link rel=\"stylesheet\" href=\"{w}stil.css\"></head><body><nav><a href=\"{w}index.html\">&larr; Start</a></nav><main>\n{inhalt}\n</main></body></html>\n", esc(titel))
+    format!("<!doctype html>\n<html lang=\"{}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{}</title><link rel=\"stylesheet\" href=\"{w}stil.css\"></head><body><nav><a href=\"{w}index.html\">&larr; Start</a></nav><main>\n{inhalt}\n</main></body></html>\n", if crate::englisch() { "en" } else { "de" }, esc(titel))
 }
 
 /// Was für alle Seiten eines Exports gleich ist. `namen` = Seiten ohne .md, `aus` = ihre HTML-Dateien ohne .html, `html` = `aus` klein mit Endung.
@@ -206,7 +206,7 @@ pub fn exportiere(wurzel: &Path, ziel: &Path) -> Result<(usize, Vec<String>), St
     let w = wurzel.canonicalize().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(ziel).map_err(|e| e.to_string())?;
     let z: PathBuf = ziel.canonicalize().map_err(|e| e.to_string())?;
-    if z.starts_with(&w) { return Err("Ziel darf nicht im Tresor liegen".into()); }
+    if z.starts_with(&w) { return Err(if crate::englisch() { "The destination must not be inside the vault" } else { "Ziel darf nicht im Tresor liegen" }.into()); }
     let alle: Vec<_> = tresor::lade(&w).into_iter().filter(|s| !["Vorlagen", "Templates"].contains(&s.pfad.split('/').next().unwrap_or(""))).collect();
     let namen: Vec<String> = alle.iter().map(|s| s.pfad.strip_suffix(".md").unwrap_or(&s.pfad).to_string()).collect();
     let aus = ausgabenamen(&namen);

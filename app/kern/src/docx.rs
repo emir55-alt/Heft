@@ -15,7 +15,7 @@ fn teil(docx: &Path, name: &str) -> Option<String> {
 pub struct Teile { pub styles: String, pub document: String, pub settings: String, pub theme: String, pub kopf: String, pub fuss: String }
 
 pub fn lies(docx: &Path) -> Result<Teile, String> {
-    let document = teil(docx, "word/document.xml").ok_or("Das ist keine Word-Datei (.docx) oder sie ist beschädigt.")?;
+    let document = teil(docx, "word/document.xml").ok_or(if crate::englisch() { "This is not a Word file (.docx), or it is damaged." } else { "Das ist keine Word-Datei (.docx) oder sie ist beschädigt." })?;
     let rels = teil(docx, "word/_rels/document.xml.rels").unwrap_or_default();
     // Ziel von Kopf- und Fußzeile "default" aus sectPr über die Beziehungen auflösen.
     let ref_ziel = |art: &str| -> String {

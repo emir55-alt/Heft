@@ -54,7 +54,7 @@ private nonisolated final class Dienst: @unchecked Sendable {   // alles Veränd
         guard args.count >= 3 else { return nil }
         let wurzel = Tresor.wurzel.path
         if dienst == nil || !dienst!.p.isRunning || dienst!.wurzel != wurzel { beendeDienst(); guard starte(wurzel) else { return nil } }
-        var job: [String: Any] = ["cmd": args[0], "md": args[1], "out": args[2]]
+        var job: [String: Any] = ["cmd": args[0], "md": args[1], "out": args[2], "en": UI.s.englisch]
         if args.count == 5, args[3] == "--text" { job["text"] = args[4] }
         guard var d = try? JSONSerialization.data(withJSONObject: job) else { return nil }
         d.append(10)
@@ -73,7 +73,7 @@ private nonisolated final class Dienst: @unchecked Sendable {   // alles Veränd
     private func einzeln(_ args: [String]) -> [String: Any] {
         let p = Process()
         p.executableURL = Kern.programm
-        p.arguments = args; p.environment = Self.umgebung(Tresor.wurzel.path)
+        p.arguments = args; p.environment = Self.umgebung(Tresor.wurzel.path).merging(["HEFT_EN": UI.s.englisch ? "1" : "0"]) { $1 }
         let o = Pipe()
         p.standardOutput = o
         p.standardError = FileHandle.nullDevice

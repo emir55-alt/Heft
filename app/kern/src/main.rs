@@ -58,10 +58,14 @@ impl World for HeftWorld {
 
 struct Fehler(&'static str, String);
 
+// Sprache der Meldungen: im Dienst je Auftrag (`en`), sonst aus $HEFT_EN. Nur Fehlerwege und die Website lesen sie.
+thread_local! { static ENGLISCH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) } }
+fn englisch() -> bool { ENGLISCH.with(|e| e.get()) }
+
 /// `text_aus`: Inhalt kommt aus dieser Datei (noch ungesicherter Editorstand), Ordner und Vorlage gelten für `md_pfad`.
 fn setze(md_pfad: &Path, text_aus: Option<&Path>, marken: bool) -> Result<(PagedDocument, vorlage::Vorlage, Vec<(usize, usize)>), Fehler> {
     let quelle = text_aus.unwrap_or(md_pfad);
-    let text = std::fs::read_to_string(quelle).map_err(|e| Fehler("io", format!("{} lässt sich nicht lesen: {e}", quelle.display())))?;
+    let text = std::fs::read_to_string(quelle).map_err(|e| Fehler("io", if englisch() { format!("{} cannot be read: {e}", quelle.display()) } else { format!("{} lässt sich nicht lesen: {e}", quelle.display()) }))?;
     let ordner = md_pfad.parent().and_then(|o| o.canonicalize().ok()).unwrap_or_default();
     let v = vorlage::lade(&ordner).map_err(|e| Fehler("vorlage", e))?;
     let titel = md::titel(&text).unwrap_or_else(|| md_pfad.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
@@ -90,7 +94,7 @@ fn io(e: std::io::Error) -> Fehler { Fehler("io", e.to_string()) }
 fn schreibe_atomar(ziel: &Path, bytes: &[u8]) -> Result<(), Fehler> {
     let tmp = ziel.with_extension("pdf.tmp");
     std::fs::write(&tmp, bytes).map_err(io)?;
-    if std::fs::read(&tmp).map_err(io)? != bytes { let _ = std::fs::remove_file(&tmp); return Err(Fehler("verify", "Die geschriebene Datei weicht ab.".into())); }
+    if std::fs::read(&tmp).map_err(io)? != bytes { let _ = std::fs::remove_file(&tmp); return Err(Fehler("verify", if englisch() { "The written file differs from the original." } else { "Die geschriebene Datei weicht ab." }.into())); }
     std::fs::rename(&tmp, ziel).map_err(|e| { let _ = std::fs::remove_file(&tmp); io(e) })
 }
 
@@ -131,7 +135,7 @@ fn seiten(md: &Path, ordner: &Path, text_aus: Option<&Path>) -> Result<Value, Fe
     std::thread::scope(|s| {
         let helfer: Vec<_> = (1..offen.len().min(4)).map(|_| s.spawn(arbeite)).collect();
         let selbst = arbeite();
-        helfer.into_iter().fold(selbst, |r, h| r.and(h.join().unwrap_or_else(|_| Err(Fehler("png", "Seite ließ sich nicht malen".into())))))
+        helfer.into_iter().fold(selbst, |r, h| r.and(h.join().unwrap_or_else(|_| Err(Fehler("png", if englisch() { "Page could not be drawn" } else { "Seite ließ sich nicht malen" }.into())))))
     })?;
     let kennung: Vec<String> = summen.iter().map(|s| format!("{s:032x}")).collect();
     GEMALT.set(Some((ordner.to_path_buf(), summen)));
@@ -227,6 +231,7 @@ fn dienst(ein: impl std::io::BufRead, mut aus: impl std::io::Write) {
         if zeile.trim().is_empty() { continue }
         let j = match serde_json::from_str::<Value>(&zeile) {
             Ok(v) => {
+                ENGLISCH.with(|e| e.set(v["en"] == true));
                 let f = |k: &str| v[k].as_str().map(String::from);
                 let (cmd, md, out, text) = (f("cmd").unwrap_or_default(), f("md").unwrap_or_default(), f("out").unwrap_or_default(), f("text"));
                 let mut a = vec![cmd.as_str(), md.as_str(), out.as_str()];
@@ -270,6 +275,7 @@ fn main() {
     }
     let a: Vec<&str> = a.iter().map(String::as_str).collect();
     if a == ["dienst"] { return dienst(std::io::stdin().lock(), std::io::stdout().lock()); }
+    ENGLISCH.with(|e| e.set(std::env::var("HEFT_EN").is_ok_and(|v| v == "1")));
     let r = fuehre(&a);
     let ok = r.is_ok();
     println!("{}", antwort(r));
@@ -335,6 +341,16 @@ mod tests {
         let g = d.join("H1b.md");
         std::fs::write(&g, "---\ntitel: Anders\n---\n# Eigene\n\nText\n").unwrap();
         assert_eq!(q(&h).len(), q(&g).len());
+    }
+
+    #[test]
+    fn dienst_meldet_fehler_in_der_sprache_des_auftrags() {
+        let mut aus = vec![];
+        let job = |en: bool| json!({"cmd": "pdf", "md": "/gibt/es/nicht.md", "out": "/tmp/x.pdf", "en": en});
+        dienst(format!("{}\n{}\n", job(true), job(false)).as_bytes(), &mut aus);
+        let z = String::from_utf8(aus).unwrap();
+        let z: Vec<&str> = z.lines().collect();
+        assert!(z[0].contains("cannot be read") && z[1].contains("lässt sich nicht lesen"), "{z:?}");
     }
 
     #[test]

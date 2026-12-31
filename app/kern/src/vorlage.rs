@@ -60,9 +60,9 @@ fn lies(t: &str) -> Result<Vorlage, toml::de::Error> {
 /// TOML meldet mehrzeilig mit Quelltext und Pfeil; in Hefts einer Zeile zählen Ordner, Zeile und Grund.
 fn kurz(f: &Path, fehler: &str) -> String {
     let ordner = f.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy();
-    let zeile = fehler.lines().next().and_then(|z| z.split_once("at line ")).and_then(|(_, r)| r.split(',').next()).map(|n| format!(", Zeile {n}")).unwrap_or_default();
+    let zeile = fehler.lines().next().and_then(|z| z.split_once("at line ")).and_then(|(_, r)| r.split(',').next()).map(|n| if crate::englisch() { format!(", line {n}") } else { format!(", Zeile {n}") }).unwrap_or_default();
     let grund = fehler.lines().rev().find(|z| !z.trim().is_empty()).unwrap_or_default();
-    format!("Formatvorlage in „{ordner}“{zeile}: {grund}")
+    if crate::englisch() { format!("Format template in “{ordner}”{zeile}: {grund}") } else { format!("Formatvorlage in „{ordner}“{zeile}: {grund}") }
 }
 
 pub fn lade(md_ordner: &Path) -> Result<Vorlage, String> {
