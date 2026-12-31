@@ -101,6 +101,11 @@ enum TestlaufSuche {
         pruefe("Datei mit Kopf: Fundstelle stimmt", a.heft.seite?.lastPathComponent == "Zelle.md" && (tv.string as NSString).substring(with: r2).lowercased() == "kern")
         await t.warte(1.5)   // Sichern läuft nach 1 s: der Text der vorigen Seite darf nie in der neuen Datei landen
         pruefe("Schneller Wechsel: Datei behält ihren Text", (try? String(contentsOf: Tresor.wurzel.appendingPathComponent("Biologie/Zelle.md"), encoding: .utf8))?.contains("Der Kern steuert alles.") == true)
+        func menue(_ s: Selector) { for m in NSApp.mainMenu!.items.compactMap(\.submenu) { if let i = m.items.firstIndex(where: { $0.action == s }) { m.performActionForItem(at: i); return } } }
+        Suche.zeige(a); menue(#selector(App.zeigeSeiten))
+        pruefe("⌘2 bei offener Suche: Suche zu, Seiten da", !Suche.offen && a.heft.modus == .seiten)
+        menue(#selector(App.zeigeSchreiben)); menue(#selector(App.sucheOeffnen)); let auf = Suche.offen; menue(#selector(App.sucheOeffnen))
+        pruefe("⌘K öffnet und schließt weiter", auf && !Suche.offen)
         Suche.zeige(a); Suche.schliesse()
         pruefe("Esc/Schließen", !Suche.offen)
 

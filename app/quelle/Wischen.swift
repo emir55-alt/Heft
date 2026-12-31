@@ -9,10 +9,10 @@ final class Wisch: ObservableObject {
 
     /// Verbraucht nichts: Senkrechtes Rollen läuft daneben ungestört weiter.
     func rolle(_ phase: NSEvent.Phase, dx: CGFloat, dy: CGFloat, _ m: Heft) {
-        if phase == .began { x = 0; y = 0; gilt = nil }
+        if phase == .began { x = 0; y = 0; gilt = nil; if weg != 0 { weg = 0 } }
         if phase == .ended || phase == .cancelled {
             let d = gilt == true && phase == .ended && abs(weg) >= Self.genug ? (weg > 0 ? -1 : 1) : 0
-            gilt = nil
+            gilt = false   // bis zum nächsten Ansetzen
             // Erst der Pfeil, dann die Seite: andersherum blieb er stehen, weil SwiftUI die 0 verpasste.
             if weg != 0 { withAnimation(Bewegung.zu) { weg = 0 } }
             if d != 0 { withAnimation(Bewegung.gleit) { m.gehe(d) } }

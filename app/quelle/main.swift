@@ -28,11 +28,14 @@ final class App: NSObject, NSApplicationDelegate {
         f.isReleasedWhenClosed = false
         fenster = f
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in MainActor.assumeIsolated { e.window === self?.fenster && (self?.esc(e.keyCode, e.modifierFlags) == true || self?.leistenTaste(e) == true || self?.tippe(e) == true) ? nil : e } }
+        NotificationCenter.default.addObserver(self, selector: #selector(vorMenuebefehl), name: NSMenu.willSendActionNotification, object: nil)
         // Zurück/vor: Seitentasten der Maus und zwei Finger auf dem Trackpad (wenn das in den Systemeinstellungen an ist)
         NSEvent.addLocalMonitorForEvents(matching: [.otherMouseDown, .scrollWheel]) { [weak self] e in MainActor.assumeIsolated {
-            guard let self, e.window === self.fenster, self.heft.modus != .graph, !Suche.offen, self.heft.tresore.schritt == nil, self.heft.blattTitel == nil else { return e }
-            if e.type == .scrollWheel { if NSEvent.isSwipeTrackingFromScrollEventsEnabled { self.heft.wisch.rolle(e.phase, dx: e.scrollingDeltaX, dy: e.scrollingDeltaY, self.heft) }; return e }
-            guard e.buttonNumber == 3 || e.buttonNumber == 4 else { return e }
+            guard let self else { return e }
+            let darf = e.window === self.fenster && self.heft.modus != .graph && !Suche.offen && self.heft.tresore.schritt == nil && self.heft.blattTitel == nil
+            // Geht mitten im Wischen etwas auf, bricht das Wischen ab: sonst fehlte ihm das Ende und der Pfeil bliebe stehen
+            if e.type == .scrollWheel { if NSEvent.isSwipeTrackingFromScrollEventsEnabled { self.heft.wisch.rolle(darf ? e.phase : .cancelled, dx: e.scrollingDeltaX, dy: e.scrollingDeltaY, self.heft) }; return e }
+            guard darf, e.buttonNumber == 3 || e.buttonNumber == 4 else { return e }
             if e.buttonNumber == 3 { self.zurueck() } else { self.vor() }
             return nil
         } }
@@ -202,6 +205,13 @@ final class App: NSObject, NSApplicationDelegate {
         NSApp.windowsMenu = menue(T("Fenster", "Window"), [p(T("Im Dock ablegen", "Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m"), p(T("Zoomen", "Zoom"), #selector(NSWindow.performZoom(_:))), strich,
                                      p(T("Alle nach vorne bringen", "Bring All to Front"), #selector(NSApplication.arrangeInFront(_:)))])
         NSApp.mainMenu = bar
+    }
+
+    /// ⌘2, ⌘N oder ⌘[ bei offener Suche: erst die Suche zu, sonst läge sie über dem, was aufgeht.
+    @objc func vorMenuebefehl(_ n: Notification) {
+        guard Suche.offen, let i = n.userInfo?["MenuItem"] as? NSMenuItem, i.target === self,
+              i.action != #selector(sucheOeffnen), i.action != #selector(befehle) else { return }   // die beiden schalten selbst um
+        Suche.schliesse()
     }
 }
 

@@ -158,6 +158,7 @@ enum TestlaufTasten {
             wische(80, 200); pruefe("Schräg gerollt: bleibt", m.seite == zweite)
             m.wisch.rolle(.began, dx: 0, dy: 0, m); m.wisch.rolle(.changed, dx: 60, dy: 0, m); await t.warte(0.3); t.bild("wisch-halb.png")
             m.wisch.rolle(.changed, dx: 60, dy: 0, m); await t.warte(0.4); t.bild("wisch-voll.png"); m.wisch.rolle(.cancelled, dx: 0, dy: 0, m)
+            m.wisch.rolle(.changed, dx: 120, dy: 0, m); m.wisch.rolle(.ended, dx: 0, dy: 0, m); pruefe("Abgebrochenes Wischen lebt nicht wieder auf", m.seite == zweite && m.wisch.weg == 0)
             wische(140); pruefe("Nach rechts gewischt: zurück", m.seite == erste)
             wische(-140); pruefe("Nach links gewischt: vor", m.seite == zweite)
             await t.warte(0.8)
