@@ -28,6 +28,7 @@ struct Wurzel: View {
                 // Blatt offen: der Text tritt zurück. Nur eine Blende darüber, der Editor selbst bewegt sich nie.
                 Color(nsColor: Farbe.grund).opacity(m.blattTitel == nil ? 0 : 0.72).allowsHitTesting(false).animation(.easeInOut(duration: 0.35), value: m.blattTitel == nil)
                 Werkzeugleiste(m: m).padding(.leading, zu ? knopfX + 28 : 0)
+                WischPfeil(w: m.wisch)
                 if m.verlauf { VerlaufPanel(m: m, v: m.verlaufModell).padding(.top, 56).padding(.trailing, 12).padding(.bottom, 12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing) }
             }.animation(Bewegung.gleit, value: zu)
         }
@@ -60,6 +61,12 @@ struct Werkzeugleiste: View {
         let name = s.map { m.code != nil ? $0.lastPathComponent : $0.deletingPathExtension().lastPathComponent }
         let stufe = Self.stufe(breite, ordner: ordner, name: name)
         HStack(spacing: 10) {
+            if stufe < 4 {
+                HStack(spacing: 0) {
+                    schritt("chevron.left", T("Zurück", "Back") + " (\(Palette.kuerzel(#selector(App.zurueck))))", m.zurueck.isEmpty) { m.gehe(-1) }
+                    schritt("chevron.right", T("Vor", "Forward") + " (\(Palette.kuerzel(#selector(App.vor))))", m.vor.isEmpty) { m.gehe(1) }
+                }.glassEffect(.regular, in: Capsule())
+            }
             if let s, let ordner, let name, stufe < 4 {
                 Button { if Heft.rel(s).isEmpty { NSWorkspace.shared.activateFileViewerSelecting([s]) } else { m.oeffneFach(m.fach(von: s)) } } label: { HStack(spacing: 6) {
                     if stufe == 0 {
@@ -101,8 +108,14 @@ struct Werkzeugleiste: View {
         return (0..<4).first { n in
             let umschalter = segmente + 10 + (n < 2 ? 46 : 0)   // Ränder und Lücken, mit Symbolen je 23 mehr
             let pfad = (n == 0 ? ganz : kurz).map { $0 + 10 } ?? 0
-            return 32 + pfad + umschalter + 3 * 42 + 10 + (n < 3 ? 106 : 34) <= breite
+            return 32 + 74 + pfad + umschalter + 3 * 42 + 10 + (n < 3 ? 106 : 34) <= breite
         } ?? 4
+    }
+
+    private func schritt(_ symbol: String, _ was: String, _ leer: Bool, _ tun: @escaping () -> Void) -> some View {
+        Button { withAnimation(Bewegung.gleit, tun) } label: {
+            Zeichen(symbol, 16).foregroundColor(Farbe.t(leer ? 0.25 : 0.86)).frame(width: 32, height: 32).contentShape(Rectangle())
+        }.buttonStyle(Druck(stufe: 0.8)).disabled(leer).help(was).accessibilityLabel(was)
     }
 
     private func rund(_ symbol: String, _ tun: @escaping () -> Void) -> some View {

@@ -35,6 +35,7 @@ enum TestlaufVorlagen {
         pruefe("Menü zu", !Slash.offen)
 
         // Palette
+        Suche.fenster = a.fenster   // steht sonst erst beim Öffnen fest
         let pal = Palette.befehle(m).map(\.name)
         pruefe("Palette: Vorlage: Besprechung", pal.contains("Vorlage: Besprechung"))
         pruefe("Palette: Tagesnotiz-Menüpunkt", pal.contains(T("Tagesnotiz", "Daily Note")))

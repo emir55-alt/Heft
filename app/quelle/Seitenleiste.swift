@@ -86,6 +86,11 @@ extension Heft {
         fokusInsBlatt()
     }
 
+    /// In der Leiste geklickt: ↑/↓ blättern dort weiter, ⏎ oder Tippen führt in den Text.
+    func fokusInDieLeiste() {
+        if let w = NSApp.windows.first(where: { $0.firstResponder is NSText }) { w.makeFirstResponder(nil) }
+    }
+
     /// Ein Blatt der Leiste ging zu: weiter schreiben, wo man war.
     func fokusInsBlatt() {
         for w in NSApp.windows { if let v = w.contentView, seite != nil, let tv = Suche.textansicht(v) { w.makeFirstResponder(tv) } }
@@ -298,7 +303,7 @@ struct Seitenleiste: View {
 
     private func zuletztZeile(_ u: URL) -> some View {
         let f = m.fach(von: u), name = u.deletingPathExtension().lastPathComponent
-        return Button { m.oeffne(u); m.oeffneFach(f) } label: {
+        return Button { m.oeffne(u); m.oeffneFach(f); m.fokusInDieLeiste() } label: {
             HStack(spacing: 0) {
                 Text(name).lineLimit(1).font(.system(size: 14)).foregroundColor(Farbe.t(0.82))
                 Spacer(minLength: 12)
@@ -348,7 +353,7 @@ struct Seitenleiste: View {
         let offen = (m.code ?? m.seite).map { Heft.rel($0) } ?? ""
         let dy = (orte[f]?.midY ?? Self.titelMitte) - Self.titelMitte
         let klein = (orte[f]?.height ?? 45) < 40
-        return ScrollView {
+        return ScrollViewReader { rolle in ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Button { m.fachOffen = nil } label: {
                     HStack(spacing: 7) {
@@ -386,13 +391,15 @@ struct Seitenleiste: View {
             .animation(Bewegung.auf, value: offen)
         }
         .scrollIndicators(.never)
+        .onChange(of: offen) { if let u = m.code ?? m.seite { withAnimation(Bewegung.gleit) { rolle.scrollTo(u.path) } } }   // mit den Pfeilen geblättert: die Zeile bleibt im Blick
+        }
     }
 
     private func reihe(_ i: Int) -> Gleitet { Gleitet(da: tief, x: 64, spaet: tief ? 0.06 + Double(min(i, 12)) * 0.028 : 0) }
 
     private func seitenZeile(_ k: Knoten, _ name: String, _ rel: String, _ offen: String, einzug: CGFloat) -> some View {
         let an = rel == offen, klein = einzug > 10
-        return Button { m.oeffne(k.url) } label: {
+        return Button { m.oeffne(k.url); m.fokusInDieLeiste() } label: {
             HStack(spacing: 8) {
                 Text(name).lineLimit(1).truncationMode(.middle)
                     .font(.system(size: klein ? 14 : 15, weight: an ? .semibold : .regular)).foregroundColor(Farbe.t(an ? 1 : klein ? 0.76 : 0.84))
@@ -459,6 +466,12 @@ struct Seitenleiste: View {
 
     @ViewBuilder private func menue(_ url: URL, ordner: String?) -> some View {
         Button(T("Im Finder zeigen", "Show in Finder")) { zeigeImFinder(url) }
+        if ordner == nil, Tresor.istSeite(url) {
+            Button(T("Umbenennen", "Rename")) {
+                m.oeffne(url)
+                DispatchQueue.main.async { NotificationCenter.default.post(name: Textansicht.zumTitel, object: nil) }   // erst steht die Überschrift der neuen Seite
+            }
+        }
         if let ordner {
             Button(T("Neue Seite hier", "New Page Here")) { m.neueSeite(in: ordner) }
             Button(T("Neuer Ordner hier…", "New Folder Here…")) { m.neuerOrdner(in: ordner) }

@@ -10,9 +10,8 @@ final class TresorModell: ObservableObject {
     @Published var meldung: String?
     @Published var n = 0                      // zählt Ablehnungen: löst das Schütteln aus
     @Published private(set) var liste: [URL] = []
+    @Published var wahl: Int?                 // Zeile unter ↑/↓: erst die Tresore, dann "Neuer Tresor" und "Ordner öffnen"
     private var pfade: [String]
-    /// Tests und Demo merken sich nichts in den Einstellungen des Nutzers.
-    private let merken = !testbetrieb && !demoModus && ProcessInfo.processInfo.environment["HEFT_ROOT"] == nil
 
     init() {
         let heft = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Heft").path
@@ -40,9 +39,24 @@ final class TresorModell: ObservableObject {
 extension Heft {
     func tresorAuf(_ s: TresorModell.Schritt = .liste) {
         blattZu(); UI.s.leisteZu = false
-        tresore.frischeAuf()
+        tresore.frischeAuf(); tresore.wahl = nil
         if s == .neu { tresore.name = ""; tresore.meldung = nil; tresore.ort = Tresor.wurzel.deletingLastPathComponent() }
         withAnimation(Bewegung.gleit) { tresore.schritt = s }
+    }
+
+    /// ↑/↓ und ⏎ im Tresormenü.
+    func tresorTaste(_ code: UInt16) -> Bool {
+        let t = tresore, n = t.liste.count + 2
+        switch code {
+        case 125, 126:
+            let hier = t.liste.firstIndex { TresorModell.gleich($0, Tresor.wurzel) } ?? 0
+            withAnimation(Bewegung.druck) { t.wahl = t.wahl.map { max(0, min(n - 1, $0 + (code == 125 ? 1 : -1))) } ?? hier }
+        case 36, 76:
+            guard let i = t.wahl else { return true }
+            if i < t.liste.count { wechsleTresor(t.liste[i]) } else if i == n - 2 { tresorAuf(.neu) } else { ordnerWaehlen() }
+        default: return false
+        }
+        return true
     }
 
     func tresorZu() {
@@ -84,6 +98,7 @@ struct TresorWahl: View {
     @ObservedObject var ui = UI.s
     let x: CGFloat, zu: Bool                  // Platz rechts neben dem Leistenknopf; Leiste eingeklappt
     @FocusState private var tippt: Bool
+    @Namespace private var wahl
 
     var body: some View {
         let offen = t.schritt != nil, name = Tresor.wurzel.lastPathComponent
@@ -129,14 +144,22 @@ struct TresorWahl: View {
 
     private var auswahl: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ScrollView {
-                VStack(spacing: 0) { ForEach(t.liste, id: \.path) { u in tresorZeile(u) } }
+            ScrollViewReader { rolle in
+                ScrollView {
+                    VStack(spacing: 0) { ForEach(t.liste, id: \.path) { u in tresorZeile(u).background { gewaehlt(t.liste.firstIndex(of: u)) } } }
+                }
+                .scrollIndicators(.never).scrollDisabled(t.liste.count <= 6).frame(height: CGFloat(min(t.liste.count, 6)) * 48)
+                .onChange(of: t.wahl) { _, i in if let i, i < t.liste.count { rolle.scrollTo(t.liste[i].path) } }
             }
-            .scrollIndicators(.never).scrollDisabled(t.liste.count <= 6).frame(height: CGFloat(min(t.liste.count, 6)) * 48)
             Rectangle().fill(Farbe.g(0.1)).frame(height: 1).padding(.horizontal, 12).padding(.vertical, 6)
-            zeile("plus", T("Neuer Tresor", "New vault"), T("Ein neuer, leerer Ordner", "A new, empty folder")) { m.tresorAuf(.neu) }
-            zeile("folder.open", T("Ordner öffnen", "Open folder"), T("Einer, den du schon hast", "One you already have")) { m.ordnerWaehlen() }
+            zeile("plus", T("Neuer Tresor", "New vault"), T("Ein neuer, leerer Ordner", "A new, empty folder")) { m.tresorAuf(.neu) }.background { gewaehlt(t.liste.count) }
+            zeile("folder.open", T("Ordner öffnen", "Open folder"), T("Einer, den du schon hast", "One you already have")) { m.ordnerWaehlen() }.background { gewaehlt(t.liste.count + 1) }
         }.padding(.vertical, 8)
+    }
+
+    /// Nur mit den Pfeilen zu sehen, nie unter der Maus.
+    @ViewBuilder private func gewaehlt(_ i: Int?) -> some View {
+        if let i, i == t.wahl { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Farbe.g(0.1)).matchedGeometryEffect(id: "wahl", in: wahl).padding(.horizontal, 8) }
     }
 
     private func tresorZeile(_ u: URL) -> some View {

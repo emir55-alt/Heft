@@ -40,6 +40,12 @@ enum TestlaufTasten {
             return NSApp.sendAction(sel, to: i.target ?? f.firstResponder, from: i)
         }
 
+        /// ⌘[ und ⌘] so, wie sie auf dieser Tastatur im Menü stehen (deutsch: ⌘Ö und ⌘Ä).
+        func schritt(_ a: Selector) async {
+            let k = NSApp.mainMenu!.items.compactMap(\.submenu).flatMap(\.items).first { $0.action == a }!.keyEquivalent
+            await taste(["[": 33, "]": 30, "ö": 41, "ä": 39][k] ?? 0, k, .command); await t.warte(0.3)
+        }
+
         // 1. Zitat wie in Notion
         await setze("")
         await tippe("\" Zitat")
@@ -97,10 +103,10 @@ enum TestlaufTasten {
         pruefe("⌘3 Graph", m.modus == .graph)
         await taste(53, "\u{1b}")
         pruefe("Esc verlässt den Graph", m.modus == .schreiben)
-        await taste(5, "g", .command)
-        pruefe("⌘G Graph an", m.modus == .graph)
-        await taste(5, "g", .command)
-        pruefe("⌘G Graph aus", m.modus == .schreiben)
+        await taste(20, "3", .command); await schritt(#selector(App.zurueck))
+        pruefe("⌘[ im Graph führt zur Seite zurück", m.modus == .schreiben)
+        await taste(20, "3", .command); await taste(20, "3", .command)
+        pruefe("⌘3 noch einmal: Graph aus", m.modus == .schreiben)
         for pause in [0.05, 0.15, 0.3] {   // zurück, während der Text noch hinausgleitet
             withAnimation(Bewegung.gleit) { m.modus = .graph }; await t.warte(pause); withAnimation(Bewegung.gleit) { m.modus = .schreiben }; await t.warte(1.2)
             func rollen(_ v: NSView) -> [Rolle] { (v as? Rolle).map { [$0] } ?? v.subviews.flatMap(rollen) }
@@ -140,7 +146,59 @@ enum TestlaufTasten {
         await pfeil(125, NSDownArrowFunctionKey, [.command, .option]); await t.warte(0.3)
         pruefe("⌥⌘↑ / ⌥⌘↓ blättern", hoch != zweite && m.seite == zweite, "\(hoch?.lastPathComponent ?? "-") / \(m.seite?.lastPathComponent ?? "-")")
 
-        // 9. Tabelle
+        // 9. Zurück und vor
+        if let erste, let zweite, erste != zweite {
+            m.oeffne(erste); m.oeffne(zweite); await t.warte(0.3)
+            await schritt(#selector(App.zurueck))
+            pruefe("⌘[ geht zur vorigen Seite", m.seite == erste && m.vor.last == zweite, m.seite?.lastPathComponent ?? "-")
+            await schritt(#selector(App.vor))
+            pruefe("⌘] geht wieder vor", m.seite == zweite && m.vor.isEmpty)
+            func wische(_ dx: CGFloat, _ dy: CGFloat = 0) { m.wisch.rolle(.began, dx: 0, dy: 0, m); for _ in 0..<12 { m.wisch.rolle(.changed, dx: dx / 12, dy: dy / 12, m) }; m.wisch.rolle(.ended, dx: 0, dy: 0, m) }
+            wische(60); pruefe("Kurz gewischt: bleibt", m.seite == zweite && m.wisch.weg == 0)
+            wische(80, 200); pruefe("Schräg gerollt: bleibt", m.seite == zweite)
+            wische(140); pruefe("Nach rechts gewischt: zurück", m.seite == erste)
+            wische(-140); pruefe("Nach links gewischt: vor", m.seite == zweite)
+            m.oeffne(erste); m.oeffne(zweite)
+            let neu = m.umbenennen("Zweite umbenannt"); m.oeffne(erste); m.gehe(-1)
+            pruefe("Umbenannt: zurück findet sie unter dem neuen Namen", m.seite?.deletingPathExtension().lastPathComponent == neu && neu == "Zweite umbenannt")
+            m.oeffne(erste)
+            if let u = m.zurueck.last { try? FileManager.default.removeItem(at: u) }
+            m.gehe(-1); pruefe("Gelöschte Seite wird übersprungen", m.seite != nil && FileManager.default.fileExists(atPath: m.seite!.path))
+        } else { pruefe("Zwei Seiten für Zurück/Vor", false) }
+
+        // 10. Pfeile in der Leiste
+        m.fokusInDieLeiste(); m.fachOffen = nil; await t.warte(0.6)
+        let folge = m.fachFolge; m.ziel = folge[0]
+        await pfeil(125, NSDownArrowFunctionKey)
+        pruefe("↓ in der Übersicht wählt das nächste Fach", folge.count < 2 || m.ziel == folge[1], m.ziel)
+        await pfeil(126, NSUpArrowFunctionKey)
+        pruefe("↑ wählt zurück", m.ziel == folge[0])
+        await pfeil(124, NSRightArrowFunctionKey); await t.warte(0.5)
+        pruefe("→ öffnet das Fach", m.fachOffen == folge[0])
+        await pfeil(125, NSDownArrowFunctionKey); await t.warte(0.4)
+        let s1 = m.seite
+        await pfeil(125, NSDownArrowFunctionKey); await t.warte(0.4)
+        pruefe("↓ im Fach blättert, der Fokus bleibt in der Leiste", s1.map { m.fach(von: $0) } == folge[0] && !(f.firstResponder is NSText), "\(s1?.lastPathComponent ?? "-") / \(String(describing: f.firstResponder))")
+        await ret()
+        pruefe("Return geht in den Text", f.firstResponder is Textansicht)
+        let vorText = s()
+        m.fokusInDieLeiste(); await taste(7, "x")
+        pruefe("Tippen aus der Leiste landet im Text", f.firstResponder is Textansicht && s().count == vorText.count + 1)
+        m.fokusInDieLeiste(); await pfeil(123, NSLeftArrowFunctionKey)
+        pruefe("← führt zu allen Fächern", m.fachOffen == nil)
+
+        // 11. Verlauf und Tresormenü
+        f.makeFirstResponder(t.findeText(f.contentView!)); m.verlauf = true
+        await taste(53, "\u{1b}")
+        pruefe("Esc schließt den Verlauf", !m.verlauf)
+        m.tresorAuf(); await t.warte(0.3)
+        await pfeil(125, NSDownArrowFunctionKey); await pfeil(125, NSDownArrowFunctionKey)
+        pruefe("↓ im Tresormenü wählt die Zeile", m.tresore.wahl == 1, "\(m.tresore.wahl ?? -1)")
+        await ret(); await t.warte(0.4)
+        pruefe("Return darauf öffnet „Neuer Tresor“", m.tresore.schritt == .neu)
+        m.tresorZu(); await t.warte(0.3)
+
+        // 12. Tabelle
         if let k = t.suche(m.baum, "Beispielseite") { m.waehle(k) }
         await t.warte(0.4)
         if let tv2 = t.findeText(f.contentView!) {

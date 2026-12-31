@@ -33,6 +33,11 @@ final class Heft: ObservableObject {
     @Published var laedt = false             // Seitenvorschau wird gesetzt (Skelett, mind. 250 ms)
     private var ladeStart = 0.0
 
+    @Published private(set) var zurueck: [URL] = []   // ⌘[, das Nächste steht hinten
+    @Published private(set) var vor: [URL] = []       // ⌘]
+    private var wandert = 0                   // -1/1, während `gehe` öffnet
+    let wisch = Wisch()
+
     @Published private(set) var seite: URL?   // geöffnete Datei
     @Published var code: URL?                 // geöffnetes Skript (nur lesen), verdeckt die Seite
     @Published var abgabe: String?            // "JJJJ-MM-TT" aus dem Kopf
@@ -89,6 +94,7 @@ final class Heft: ObservableObject {
     /// Meldung vom Dateisystem (auch nach jedem eigenen Sichern): Ordner im Hintergrund lesen, bei vielen Dateien stünde sonst beim Tippen alles.
     private func neuLesenHinten() {
         _ = pruefeExtern(voll: false)
+        vorschauPlanen()   // eine außerhalb geänderte Formatvorlage soll in "Seiten" gleich zu sehen sein
         leseLauf += 1
         let mein = leseLauf, w = Tresor.wurzel, alt = baum
         Task.detached(priority: .userInitiated) {
@@ -259,6 +265,7 @@ final class Heft: ObservableObject {
         }
         let altRel = Verweise.rel(s)
         do { try FileManager.default.moveItem(at: s, to: ziel) } catch { meldung = error.localizedDescription; return alt }
+        zurueck = zurueck.map { $0.path == s.path ? ziel : $0 }; vor = vor.map { $0.path == s.path ? ziel : $0 }
         seite = ziel; meldung = rettung
         let z = Self.rel(ziel).isEmpty ? 0 : verweiseNachziehen(von: altRel, auf: n)   // Seite außerhalb des Tresors: gleichnamige Verweise meinen nicht sie
         neuLesen()
@@ -336,10 +343,12 @@ final class Heft: ObservableObject {
         let war = seite?.path, hinweis = titelUebernehmen()
         if url.path == war, let s = seite { url = s }   // die offene Seite selbst wurde gerade umbenannt
         guard sichern() else { return }
-        if !Tresor.istSeite(url) { code = url; folge(url); meldung = rettung ?? hinweis; return }
+        let vorher = code ?? seite
+        if !Tresor.istSeite(url) { code = url; merke(vorher, url); folge(url); meldung = rettung ?? hinweis; return }
         code = nil
         guard let daten = try? Data(contentsOf: url), let t = String(data: daten, encoding: .utf8) else { meldung = rettung ?? T("„\(url.lastPathComponent)“ lässt sich nicht lesen.", "“\(url.lastPathComponent)” cannot be read."); return }
         meldung = rettung ?? hinweis
+        merke(vorher, url)
         let reihe = Self.seitenFolge(baum)
         if let a = seite.flatMap({ Self.stelle($0, reihe) }), let b = Self.stelle(url, reihe) { richtung = b < a ? -1 : 1 } else { richtung = 1 }
         folge(url)
@@ -347,6 +356,27 @@ final class Heft: ObservableObject {
         verwaist = false; konfliktZiel = nil; stand = (datum(url), daten)
         eigenschaftenLesen()
         vorschauPlanen(sofort: true)
+    }
+
+    /// ⌘[ und ⌘]: wie im Browser. Was es nicht mehr gibt, wird übersprungen.
+    func gehe(_ d: Int) {
+        let offen = (code ?? seite)?.path, fehlt = { (u: URL) in !FileManager.default.fileExists(atPath: u.path) }
+        zurueck.removeAll(where: fehlt); vor.removeAll(where: fehlt)
+        while let l = zurueck.last, l.path == offen { zurueck.removeLast() }
+        while let l = vor.last, l.path == offen { vor.removeLast() }
+        guard let ziel = d < 0 ? zurueck.last : vor.last else { return }
+        wandert = d; defer { wandert = 0 }
+        oeffne(ziel)
+    }
+
+    /// Aus `oeffne`, sobald feststeht, dass die Seite aufgeht.
+    private func merke(_ vorher: URL?, _ neu: URL) {
+        guard vorher?.path != neu.path else { return }
+        switch wandert {
+        case -1: zurueck.removeLast(); if let vorher { vor.append(vorher) }
+        case 1: vor.removeLast(); if let vorher { zurueck.append(vorher) }
+        default: if let vorher { zurueck.append(vorher); vor = [] }
+        }
     }
 
     /// Stelle einer Seite in der Liste. Symlinks erst auflösen, wenn der Pfad so nicht vorkommt: bei 2000 Seiten kostet das fast ein ganzes Bild je Taste.
@@ -402,7 +432,7 @@ final class Heft: ObservableObject {
         Tresor.setze(u)
         sichernTimer?.invalidate(); vorschauTimer?.invalidate(); lauf += 1; laedt = false   // laufende Vorschau des alten Ordners verwerfen
         seite = nil; code = nil; text = ""; ungesichert = false; meldung = rettung; modus = .schreiben; vorschau = Vorschau(); aktuelleSeite = 1
-        fachOffen = nil; ziel = ""; aufgeklappt = []; blattTitel = nil; blattMeldung = nil
+        fachOffen = nil; ziel = ""; aufgeklappt = []; blattTitel = nil; blattMeldung = nil; zurueck = []; vor = []
         Suche.seiten = []   // sonst fände ⌘K bis zum Neulesen Seiten des alten Tresors
         neuLesen()
         beobachter = Beobachter(Tresor.wurzel) { [weak self] in self?.neuLesenHinten() }
@@ -411,10 +441,10 @@ final class Heft: ObservableObject {
         return true
     }
 
-    /// ⌥⌘↑/↓: vorige/nächste Seite im Fach der offenen Seite, in der Reihenfolge der Leiste (auch aus zugeklappten Projekten).
-    func blaettere(_ d: Int) {
+    /// ⌥⌘↑/↓: vorige/nächste Seite im Fach der offenen Seite, in der Reihenfolge der Leiste (auch aus zugeklappten Projekten). ↑/↓ in der Leiste: im gezeigten Fach.
+    func blaettere(_ d: Int, in gezeigt: String? = nil) {
         let offen = code ?? seite   // bei offenem Skript bleibt `seite` auf der letzten Seite stehen
-        let f = offen.map { fach(von: $0) } ?? fachOffen ?? Self.fach(ziel)
+        let f = gezeigt ?? offen.map { fach(von: $0) } ?? fachOffen ?? Self.fach(ziel)
         let l = Self.seitenFolge(f.isEmpty ? baum.filter { !$0.ordner } : kinder(f) ?? [])
         guard !l.isEmpty else { return }
         let i = offen.flatMap { Self.stelle($0, l) }

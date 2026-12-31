@@ -103,8 +103,7 @@ enum Suche {
 
     static func beobachte(_ h: Heft) {
         heft = h
-        // Zuletzt bleibt über Neustarts; Tests, Demo und fremde Tresore rühren die Einstellung nicht an
-        let merken = !testbetrieb && !demoModus && ProcessInfo.processInfo.environment["HEFT_ROOT"] == nil
+        // Zuletzt bleibt über Neustarts
         if merken { zuletzt = (UserDefaults.standard.stringArray(forKey: "zuletzt") ?? []).map { URL(fileURLWithPath: $0) } }
         abo = h.$seite.sink { u in
             guard let u else { return }

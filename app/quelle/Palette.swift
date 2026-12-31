@@ -13,6 +13,11 @@ enum Palette {
         return (m.contains(.control) ? "⌃" : "") + (m.contains(.option) ? "⌥" : "") + (m.contains(.shift) ? "⇧" : "") + (m.contains(.command) ? "⌘" : "") + t
     }
 
+    /// Für die Hinweise unter der Maus. Aus dem Menü gelesen: macOS verlegt manche Kürzel je nach Tastatur, ⌘[ ist auf einer deutschen ⌘Ö.
+    static func kuerzel(_ a: Selector) -> String {
+        NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items).first { $0.action == a }.map(kuerzel) ?? ""
+    }
+
     static func befehle(_ h: Heft?) -> [Fund] {
         var out: [Fund] = []
         func gehe(_ m: NSMenu) {
@@ -23,7 +28,7 @@ enum Palette {
             }
         }
         if let m = NSApp.mainMenu { gehe(m) }
-        for e in Slash.alle where e.name != "Text" {
+        for e in Slash.alle where e.name != "Text" && Suche.fenster?.contentView.flatMap(Suche.textansicht) != nil {   // Blöcke nur, wo es Text gibt, in den sie passen
             out.append(Fund(url: URL(fileURLWithPath: "/"), name: (e.name.hasPrefix("Vorlage: ") ? "" : "Block: ") + Slash.anzeige(e), pfad: e.kuerzel, ausschnitt: nil, stelle: nil, symbol: e.symbol ?? "text.alignleft", aktion: {
                 guard let cv = Suche.fenster?.contentView, let tv = Suche.textansicht(cv) else { return }
                 Slash.ansicht = tv; Slash.start = tv.selectedRange().location; Slash.waehle(e)
