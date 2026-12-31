@@ -88,6 +88,21 @@ enum TestlaufGross {
             var n = 0
             await miss("Tippen Ende", 3) { Bewegung.takte(1, { z in if Int(z * 20) > n { n += 1; tv.insertText("x", replacementRange: tv.selectedRange()) } }) }
         }
+        if let tv = t.findeText(a.fenster.contentView!), let s = tv.enclosingScrollView {
+            // "/" in einer leeren Zeile, dann der Eintrag "Tabelle"
+            s.contentView.scroll(to: .zero); tv.window?.makeFirstResponder(tv)
+            tv.setSelectedRange(NSRange(location: (tv.string as NSString).range(of: "\n\n").location + 1, length: 0))
+            await miss("Slash auf") { tv.insertText("/", replacementRange: tv.selectedRange()) }
+            await miss("Slash filtern") { tv.insertText("tab", replacementRange: tv.selectedRange()) }
+            await miss("Slash Tabelle") { if let e = Slash.treffer.first(where: { $0.name == "Tabelle" }) { Slash.waehle(e) } }
+            // Ein anderes Programm ändert ein Wort mitten in der offenen Seite
+            await t.warte(1.2)
+            if let u = m.seite, let alt = try? String(contentsOf: u, encoding: .utf8) {
+                let ns = alt as NSString, r = ns.range(of: "Zelle", options: [], range: NSRange(location: ns.length / 2, length: ns.length - ns.length / 2))
+                if r.length > 0 { try? ns.replacingCharacters(in: r, with: "Zelle neu").write(to: u, atomically: true, encoding: .utf8) }
+                await miss("von außen") { _ = m.pruefeExtern(voll: true) }
+            }
+        }
         if let o = m.baum.first(where: { $0.ordner }) {
             await miss("Fach auf/zu") { m.waehle(o); DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { m.fachOffen = nil } }
             await miss("Blatt auf/zu") { m.neueSeite(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { m.blattZu() } }
