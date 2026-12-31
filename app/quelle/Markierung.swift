@@ -9,22 +9,24 @@ nonisolated struct Block {
 final class Markierung {
     static let eins = Markierung()
     var bloecke: [Block] = []
-    var cursor = 0                          // Byte-Position im Text
+    /// Byte-Position im Text. Erst auf Nachfrage gerechnet: jede Cursorbewegung ginge sonst durch die ganze Seite (1 MB: 5 ms).
+    var cursor: Int { String((ansicht?.string ?? "").utf16.prefix(pos))?.utf8.count ?? 0 }
+    private weak var ansicht: NSTextView?
+    private var pos = 0
     var geaendert: (() -> Void)?            // Block oder Liste neu
 
     init() {
         NotificationCenter.default.addObserver(forName: Notification.Name("HeftCursor"), object: nil, queue: .main) { [self] n in
             MainActor.assumeIsolated {
-                let pos = n.userInfo?["pos"] as? Int ?? 0
-                let text = (n.object as? NSTextView)?.string ?? ""
-                cursor = String(text.utf16.prefix(pos))?.utf8.count ?? 0
+                pos = n.userInfo?["pos"] as? Int ?? 0
+                ansicht = n.object as? NSTextView
                 geaendert?()
             }
         }
     }
 
     /// Der Block, in dem der Cursor steht (in einer Leerzeile: der davor).
-    var aktuell: Block? { bloecke.last { $0.von <= cursor } ?? bloecke.first }
+    var aktuell: Block? { let c = cursor; return bloecke.last { $0.von <= c } ?? bloecke.first }
 
     nonisolated static func liste(_ r: [String: Any]) -> [Block] {
         func d(_ b: [String: Any], _ k: String) -> Double { (b[k] as? NSNumber)?.doubleValue ?? 0 }
