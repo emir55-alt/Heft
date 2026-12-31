@@ -34,6 +34,15 @@ enum TestlaufDiagramm {
             try? fm.removeItem(atPath: dir + "/diagramm.png"); try? fm.copyItem(atPath: p, toPath: dir + "/diagramm.png")
         }
         try? fm.removeItem(at: out)
+        // Mindmap: Aussehen fest an den Elementen, Mitteltext zentriert; Bild aus einer früheren Fassung wird ersetzt
+        let karte = "mindmap\n  root((Mitte))\n    Ast\n    Zweig", alt = Diagramm.datei(karte)
+        let mm = await Diagramm.rendere(karte) ?? ""
+        pruefe("Mindmap ohne CSS, Farben am Element", mm.contains("Mitte") && !mm.contains("<style") && mm.contains("fill=\"rgb("))
+        pruefe("Mindmap: Mitteltext zentriert", mm.range(of: "text-anchor=\"middle\"[^>]*>(<tspan[^>]*>)*Mitte", options: .regularExpression) != nil)
+        try? "<svg xmlns=\"http://www.w3.org/2000/svg\"><style>x{}</style></svg>".write(to: alt, atomically: true, encoding: .utf8)
+        let neueres = fm.fileExists(atPath: Diagramm.datei(gut).path)
+        Diagramm.sichte(neu: true)
+        pruefe("altes Bild mit CSS weg, neues bleibt", neueres && !fm.fileExists(atPath: alt.path) && fm.fileExists(atPath: Diagramm.datei(gut).path))
         // Über die App: Seite öffnen -> Vorschau rendert das Diagramm von allein in den Cache
         let neu = "```mermaid\nsequenceDiagram\n  A->>B: Hallo\n```\n"
         try? fm.removeItem(at: Diagramm.ordner)
