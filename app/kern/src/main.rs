@@ -449,6 +449,15 @@ mod bilder {
     }
 
     #[test]
+    fn bildpfad_mit_prozentzeichen() {
+        let f = ordner("prozent", "![](bilder/%C3%9Cb%201.png)\n\n![](bilder/a%20b.png)\n");
+        let b = f.parent().unwrap().join("bilder");
+        for n in ["Üb 1.png", "a%20b.png"] { std::fs::copy(b.join("quer.png"), b.join(n)).unwrap(); }
+        let (d, _, _) = setze(&f, None, false).ok().unwrap();
+        assert_eq!(bildgroessen(&d).len(), 2);
+    }
+
+    #[test]
     fn fehlendes_bild_wird_platzhalter() {
         let f = ordner("fehlt", "![weg|halb](bilder/gibt-es-nicht.png)\n\n![x](../ausserhalb.png)\n\n![](http://x/y.png)\n\nText ![inline](bilder/quer.png) und ![k](nix.png) im Satz\n");
         assert!(pdf(&f, &f.parent().unwrap().join("o.pdf")).is_ok());

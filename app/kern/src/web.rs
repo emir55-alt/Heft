@@ -32,7 +32,7 @@ fn kodiere(s: &str) -> String {
 }
 
 /// Gegenstück zu `kodiere`: "%C3%BC" -> "ü". Ungültiges bleibt stehen.
-fn dekodiere(s: &str) -> String {
+pub fn dekodiere(s: &str) -> String {
     let (b, mut o, mut i) = (s.as_bytes(), vec![], 0);
     while i < b.len() {
         let hex = if b[i] == b'%' { b.get(i + 1..i + 3).filter(|h| h.iter().all(u8::is_ascii_hexdigit)) } else { None };

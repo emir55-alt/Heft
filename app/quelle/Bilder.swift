@@ -49,11 +49,12 @@ enum Bilder {
     static func url(_ pfad: String) -> URL? { ordner.map { URL(fileURLWithPath: pfad, relativeTo: $0).standardizedFileURL } }
 
     static func bild(_ pfad: String) -> NSImage? {
-        guard let u = url(pfad) else { return nil }
-        if let b = cache[u.path] { return b }
-        guard let b = NSImage(contentsOf: u) else { return nil }
-        cache[u.path] = b
-        return b
+        for p in [pfad.removingPercentEncoding, pfad] {   // "%C3%9Cbung.png" meint "Übung.png", eine Datei darf aber auch wirklich so heißen
+            guard let p, let u = url(p) else { continue }
+            if let b = cache[u.path] { return b }
+            if let b = NSImage(contentsOf: u) { cache[u.path] = b; return b }
+        }
+        return nil
     }
 
     /// Einzelbild: Breite nach Stufe. Reihe: gleich hoch, füllt die Textbreite (Stufen zählen dort nicht).

@@ -148,7 +148,8 @@ fn stufe(s: &str) -> f64 { match s.trim() { "klein" => 0.33, "halb" => 0.5, _ =>
 /// Typst-Wörterbuch für ein Bild; Pfad nur, wenn die Datei im Ordner liegt und ein Bildformat hat, sonst Platzhalter.
 fn bild_dict(dest: &str, alt: &str, ordner: &Path) -> String {
     let (cap, st) = match alt.rsplit_once('|') { Some((c, s)) => (c.trim(), stufe(s)), None => (alt.trim(), 1.0) };
-    let rel = dest.trim().replace("%20", " ");
+    let (roh, klar) = (dest.trim(), crate::web::dekodiere(dest.trim()));
+    let rel = if ordner.join(roh.trim_start_matches('/')).is_file() { roh } else { &klar };   // eine Datei darf wirklich "a%20b.png" heißen
     let rel = rel.trim_start_matches('/');
     let ok_ext = Path::new(rel).extension().and_then(|e| e.to_str()).map(|e| matches!(e.to_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "svg" | "webp")).unwrap_or(false);
     let da = !rel.contains("://") && ok_ext && ordner.join(rel).canonicalize().map(|p| p.starts_with(ordner) && p.is_file() && dekodierbar(&p)).unwrap_or(false);
