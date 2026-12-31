@@ -1,6 +1,19 @@
 import SwiftUI
 import AppKit
 
+/// Keine Seite offen (neuer Tresor): sagt, dass Tippen genügt. Steht dort, wo sonst der Titel steht.
+private struct OhneSeite: View {
+    var body: some View {
+        GeometryReader { g in
+            VStack(alignment: .leading, spacing: 12) {
+                Text(T("Einfach lostippen", "Just start typing")).font(.system(size: 38, weight: .bold)).foregroundColor(Farbe.t(0.3))
+                Text(T("Was du tippst, wird der Titel deiner neuen Seite.", "What you type becomes the title of your new page.")).font(.system(size: 15)).foregroundColor(Farbe.t(0.5))
+            }
+            .padding(.leading, max(36, (g.size.width - Textansicht.spalte) / 2) + 5).padding(.trailing, 36).padding(.top, 94)
+        }.allowsHitTesting(false)
+    }
+}
+
 struct Wurzel: View {
     @ObservedObject var m: Heft
     @ObservedObject var ui = UI.s
@@ -19,6 +32,7 @@ struct Wurzel: View {
                     let seiten = m.modus == .seiten
                     HStack(spacing: 10) {
                         Editor(m: m, leisteZu: zu).transaction { $0.animation = nil }   // springt nur, die Bewegung macht Rolle
+                            .overlay { if m.seite == nil { OhneSeite() } }
                         if seiten { Tisch(m: m).frame(minWidth: 420, idealWidth: 560, maxWidth: 640).transition(Bewegung.schub(.trailing)) }
                     }.padding(.trailing, seiten ? 10 : 0).padding(.bottom, seiten ? 10 : 0).padding(.top, seiten ? 52 : 0)
                     .background(Color(nsColor: Farbe.grund))   // gleitet mit: ohne etwas Bewegtes nimmt SwiftUI den Editor sofort weg
@@ -65,7 +79,7 @@ struct Werkzeugleiste: View {
                 HStack(spacing: 0) {
                     schritt("chevron.left", T("Zurück", "Back") + " (\(Palette.kuerzel(#selector(App.zurueck))))", m.zurueck.isEmpty) { m.gehe(-1) }
                     schritt("chevron.right", T("Vor", "Forward") + " (\(Palette.kuerzel(#selector(App.vor))))", m.vor.isEmpty) { m.gehe(1) }
-                }.glassEffect(.regular, in: Capsule())
+                }.glassEffect(.clear, in: Capsule()).tiefe(Capsule())
             }
             if let s, let ordner, let name, stufe < 4 {
                 Button { if Heft.rel(s).isEmpty { NSWorkspace.shared.activateFileViewerSelecting([s]) } else { m.oeffneFach(m.fach(von: s)) } } label: { HStack(spacing: 6) {
@@ -73,7 +87,7 @@ struct Werkzeugleiste: View {
                         Text(ordner).foregroundColor(Farbe.t(0.45))
                         Text("/").foregroundColor(Farbe.t(0.3))
                     }
-                    Text(name).fontWeight(.semibold)
+                    Text(name).fontWeight(.semibold).foregroundColor(Farbe.t())
                 }.font(.system(size: 13)).lineLimit(1)
                 .padding(.horizontal, 14).frame(height: 32).contentShape(Capsule()) }
                 .buttonStyle(GlasKnopf(form: Capsule())).help(T("Fach öffnen", "Open subject")).accessibilityLabel("\(ordner) / \(name)").layoutPriority(1)
