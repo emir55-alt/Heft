@@ -156,8 +156,16 @@ enum TestlaufTasten {
             func wische(_ dx: CGFloat, _ dy: CGFloat = 0) { m.wisch.rolle(.began, dx: 0, dy: 0, m); for _ in 0..<12 { m.wisch.rolle(.changed, dx: dx / 12, dy: dy / 12, m) }; m.wisch.rolle(.ended, dx: 0, dy: 0, m) }
             wische(60); pruefe("Kurz gewischt: bleibt", m.seite == zweite && m.wisch.weg == 0)
             wische(80, 200); pruefe("Schräg gerollt: bleibt", m.seite == zweite)
+            m.wisch.rolle(.began, dx: 0, dy: 0, m); m.wisch.rolle(.changed, dx: 60, dy: 0, m); await t.warte(0.3); t.bild("wisch-halb.png")
+            m.wisch.rolle(.changed, dx: 60, dy: 0, m); await t.warte(0.4); t.bild("wisch-voll.png"); m.wisch.rolle(.cancelled, dx: 0, dy: 0, m)
             wische(140); pruefe("Nach rechts gewischt: zurück", m.seite == erste)
             wische(-140); pruefe("Nach links gewischt: vor", m.seite == zweite)
+            await t.warte(0.8)
+            if let v = a.fenster.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                v.cacheDisplay(in: v.bounds, to: r)
+                let k = CGFloat(r.pixelsWide) / v.bounds.width, c = r.colorAt(x: r.pixelsWide - Int(62 * k), y: r.pixelsHigh / 2)?.usingColorSpace(.deviceRGB)
+                pruefe("Der Pfeil ist nach dem Wischen wieder weg", (c?.brightnessComponent ?? 1) < 0.5, "\(c?.brightnessComponent ?? -1)")
+            }
             m.oeffne(erste); m.oeffne(zweite)
             let neu = m.umbenennen("Zweite umbenannt"); m.oeffne(erste); m.gehe(-1)
             pruefe("Umbenannt: zurück findet sie unter dem neuen Namen", m.seite?.deletingPathExtension().lastPathComponent == neu && neu == "Zweite umbenannt")
@@ -194,6 +202,7 @@ enum TestlaufTasten {
         m.tresorAuf(); await t.warte(0.3)
         await pfeil(125, NSDownArrowFunctionKey); await pfeil(125, NSDownArrowFunctionKey)
         pruefe("↓ im Tresormenü wählt die Zeile", m.tresore.wahl == 1, "\(m.tresore.wahl ?? -1)")
+        await t.warte(0.4); t.bild("tresor-wahl.png")
         await ret(); await t.warte(0.4)
         pruefe("Return darauf öffnet „Neuer Tresor“", m.tresore.schritt == .neu)
         m.tresorZu(); await t.warte(0.3)

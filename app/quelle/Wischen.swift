@@ -11,9 +11,11 @@ final class Wisch: ObservableObject {
     func rolle(_ phase: NSEvent.Phase, dx: CGFloat, dy: CGFloat, _ m: Heft) {
         if phase == .began { x = 0; y = 0; gilt = nil }
         if phase == .ended || phase == .cancelled {
-            if gilt == true, phase == .ended, abs(weg) >= Self.genug { let d = weg > 0 ? -1 : 1; withAnimation(Bewegung.gleit) { m.gehe(d) } }
+            let d = gilt == true && phase == .ended && abs(weg) >= Self.genug ? (weg > 0 ? -1 : 1) : 0
             gilt = nil
+            // Erst der Pfeil, dann die Seite: andersherum blieb er stehen, weil SwiftUI die 0 verpasste.
             if weg != 0 { withAnimation(Bewegung.zu) { weg = 0 } }
+            if d != 0 { withAnimation(Bewegung.gleit) { m.gehe(d) } }
             return
         }
         guard phase == .began || phase == .changed else { return }
@@ -30,19 +32,19 @@ struct WischPfeil: View {
     @ObservedObject var w: Wisch
     var body: some View {
         ZStack {
-            pfeil("chevron.left", w.weg, .leading)
-            pfeil("chevron.right", -w.weg, .trailing)
+            pfeil("chevron.left", max(0, w.weg), .leading)
+            pfeil("chevron.right", max(0, -w.weg), .trailing)
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
 
     private func pfeil(_ zeichen: String, _ weg: CGFloat, _ rand: Alignment) -> some View {
-        let da = max(0, weg), voll = da >= Wisch.genug
+        let voll = weg >= Wisch.genug, richtung: CGFloat = rand == .leading ? 1 : -1
         // Bis zur Schwelle 1:1 am Finger, danach zäh
-        let x = da <= Wisch.genug ? da : Wisch.genug + (da - Wisch.genug) * 0.15
+        let x = weg <= Wisch.genug ? weg : Wisch.genug + (weg - Wisch.genug) * 0.15
         return Zeichen(zeichen, 20).foregroundColor(voll ? Farbe.g() : Farbe.t(0.86)).frame(width: 48, height: 48)
             .background(Circle().fill(Farbe.t(voll ? 1 : 0))).glassEffect(.regular, in: Circle())
             .scaleEffect(voll ? 1.12 : 1).animation(Bewegung.druck, value: voll)
-            .offset(x: (rand == .leading ? 1 : -1) * (x - 66))
+            .offset(x: richtung * (x - 66)).opacity(min(1, weg / 50))   // in Ruhe unsichtbar, sonst läge er über der Leiste
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: rand)
     }
 }
