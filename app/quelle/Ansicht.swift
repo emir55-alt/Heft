@@ -274,15 +274,15 @@ struct Tisch: View {
 
 /// Ungesichert-Punkt: wächst federnd herein; beim Speichern kurzer Puls des Rings, dann weg.
 struct Punkt: View {
-    let ungesichert: Bool
+    @ObservedObject var stand: Ungesichert
     @State private var puls = 0
     var body: some View {
         Circle().fill(Farbe.t()).frame(width: 6, height: 6)
-            .scaleEffect(ungesichert ? 1 : 0.01).opacity(ungesichert ? 1 : 0)
+            .scaleEffect(stand.ist ? 1 : 0.01).opacity(stand.ist ? 1 : 0)
             .klickring(puls, Circle())
-            .frame(width: ungesichert ? 6 : 0)
-            .animation(Bewegung.auf, value: ungesichert)
-            .onChange(of: ungesichert) { _, u in if !u { puls += 1 } }
+            .frame(width: stand.ist ? 6 : 0)
+            .animation(Bewegung.auf, value: stand.ist)
+            .onChange(of: stand.ist) { _, u in if !u { puls += 1 } }
     }
 }
 

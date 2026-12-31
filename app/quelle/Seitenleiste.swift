@@ -403,7 +403,7 @@ struct Seitenleiste: View {
             HStack(spacing: 8) {
                 Text(name).lineLimit(1).truncationMode(.middle)
                     .font(.system(size: klein ? 14 : 15, weight: an ? .semibold : .regular)).foregroundColor(Farbe.t(an ? 1 : klein ? 0.76 : 0.84))
-                if an { Punkt(ungesichert: m.ungesichert) }
+                if an { Punkt(stand: m.punkt) }
                 Spacer(minLength: 0)
             }
             .padding(.leading, einzug).padding(.trailing, 10).frame(height: klein ? 30 : 34)

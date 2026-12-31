@@ -321,17 +321,18 @@ struct Editor: NSViewRepresentable {
         tv.umleiten = false; c.setztText = true; defer { tv.umleiten = true; c.setztText = false; tv.markeNachfuehren() }
         let alt = tv.selectedRange().location, oben = s.contentView.bounds.origin
         tv.setzeHover(nil)
-        tv.string = m.text
-        tv.undoManager?.removeAllActions()
-        let len = (m.text as NSString).length
-        tv.ladeRueckverweise(m.seite)
         if m.ladeBehalten {
-            // Änderung von außen oder neuer Kopf: Cursor und Scrollstand halten
-            tv.setSelectedRange(NSRange(location: min(len, alt >= m.versatzAb ? max(0, alt + m.versatz) : alt), length: 0))
-            c.gestalten()
+            // Änderung von außen oder neuer Kopf: nur die Stelle tauschen, Cursor und Scrollstand halten
+            let (r, neu) = Sichern.unterschied(tv.string, m.text), n = (neu as NSString).length
+            c.ersetze(r, neu, cursor: alt >= NSMaxRange(r) ? alt + n - r.length : min(alt, r.location + n))
+            tv.undoManager?.removeAllActions()
+            tv.ladeRueckverweise(m.seite)
             s.contentView.scroll(to: oben); s.reflectScrolledClipView(s.contentView)
             m.ladeBehalten = false
         } else {
+            tv.string = m.text
+            tv.undoManager?.removeAllActions()
+            tv.ladeRueckverweise(m.seite)
             tv.setSelectedRange(NSRange(location: Kopf.bereich(m.text as NSString).map(NSMaxRange) ?? 0, length: 0))
             c.gestalten(zuerst: 12000)
             tv.scroll(NSPoint(x: 0, y: -s.contentInsets.top))   // .zero läge um die Höhe der Kopfleiste zu tief
@@ -408,6 +409,17 @@ struct Editor: NSViewRepresentable {
             if let (g, p) = Hervorhebung.anwendenTeil(ts, alt: tv.gestaltung, altPara: altPara, auswahl: tv.selectedRange(), aend: o.bereich, delta: o.delta) {
                 tv.gestaltung = g; gestaltet(tv); altPara = p
             } else { gestalten() }
+        }
+
+        /// Eine Stelle ohne Zutun des Nutzers tauschen. Der Cursor geht kurz mit: so gestaltet jeder Schritt nur einen Block statt der ganzen Seite.
+        func ersetze(_ r: NSRange, _ neu: String, cursor: Int) {
+            guard let tv = ansicht, let ts = tv.textStorage else { return }
+            if r.length > 0 || !neu.isEmpty {
+                tv.setSelectedRange(NSRange(location: r.location, length: 0)); verschiebe()
+                ts.replaceCharacters(in: r, with: neu)
+                tv.setSelectedRange(NSRange(location: r.location + (neu as NSString).length, length: 0)); aktualisieren()
+            }
+            tv.setSelectedRange(NSRange(location: cursor, length: 0)); verschiebe()
         }
 
         /// Ändert sich der Absatz der Auswahl (oder ob der Kopf offen ist), werden die Zeichen neu versteckt oder gezeigt.

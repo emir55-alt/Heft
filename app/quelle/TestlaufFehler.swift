@@ -239,7 +239,15 @@ enum TestlaufFehler {
             let voll = NSTextStorage(string: tv.string), g = Hervorhebung.anwenden(voll, auswahl: tv.selectedRange()), h = tv.gestaltung
             func b(_ g: Gestaltung) -> String { "\(g.kaestchen)\(g.zitate)\(g.codebloecke)\(g.punkte)\(g.tabellen)\(g.linien)\(g.hinweise.map { "\($0.ganz)\($0.offen)" })\(g.kopfEnde)" }
             pruefe("17 \(was): Listen gleich", h.bis == .max && b(g) == b(h), "bis \(h.bis)")
-            pruefe("17 \(was): Attribute gleich", tv.textStorage!.isEqual(to: voll))
+            var ab = ""   // erste Abweichung, sonst sucht man lange
+            voll.enumerateAttributes(in: NSRange(location: 0, length: min(voll.length, tv.textStorage!.length))) { soll, r, halt in
+                tv.textStorage!.enumerateAttributes(in: r) { ist, q, h2 in
+                    guard !(ist as NSDictionary).isEqual(to: soll) else { return }
+                    let k = Set(ist.keys).union(soll.keys).filter { !((ist[$0] as AnyObject?)?.isEqual(soll[$0]) ?? (soll[$0] == nil)) }
+                    ab = "\(q) \((voll.string as NSString).substring(with: q).prefix(20)) \(k.map { "\($0.rawValue) ist \(ist[$0] ?? "-") soll \(soll[$0] ?? "-")" })"; h2.pointee = true; halt.pointee = true
+                }
+            }
+            pruefe("17 \(was): Attribute gleich", tv.textStorage!.isEqual(to: voll), ab)
         }
         func aufGross() async -> Bool {   // offen, aber noch nicht fertig gestaltet
             await oeffne(klein); m.oeffne(gross)
@@ -272,6 +280,41 @@ enum TestlaufFehler {
         gleich("Undo")
         tv.klappe(tv.gestaltung.hinweise[tv.gestaltung.hinweise.count - 2]); await t.warte(2)
         pruefe("17 ausgeklappt", tv.gestaltung.hinweise[tv.gestaltung.hinweise.count - 2].offen); gleich("ausgeklappt")
+
+        // 18 Änderung von außen auf der offenen Seite: nur die Stelle wird getauscht, Text, Cursor und Gestaltung müssen trotzdem ganz stimmen
+        for (alt, neu) in [("a😀b", "a😁b"), ("", "x"), ("x", ""), ("aaa", "aaaa"), ("gleich", "gleich"), ("😀", "😀😀"), ("a\r\nb", "a\nb")] {
+            let (r, e) = Sichern.unterschied(alt, neu)
+            pruefe("18 Unterschied \(alt.debugDescription) -> \(neu.debugDescription)", (alt as NSString).replacingCharacters(in: r, with: e) == neu && !e.contains("\u{FFFD}") && !(alt as NSString).substring(with: r).contains("\u{FFFD}"), "\(r) \(e)")
+        }
+        let s18 = datei("s18/Offen.md", String(repeating: stueck, count: 4))
+        await oeffne(s18); await t.warte(1)
+        func aendere(_ was: String, cursor: Int, erwartet: (Int) -> Int, _ f: (String) -> String) async {
+            tv.setSelectedRange(NSRange(location: cursor, length: 0)); await t.warte(0.2)
+            let alt = tv.string, neu = f(alt)
+            try? neu.write(to: s18, atomically: true, encoding: .utf8)
+            _ = m.pruefeExtern(voll: true); await t.warte(0.6)
+            pruefe("18 \(was): Text da", tv.string == neu && m.text == neu && lies(s18) == neu)
+            pruefe("18 \(was): Cursor bleibt an seinem Text", tv.selectedRange() == NSRange(location: erwartet(cursor), length: 0), "\(cursor) -> \(tv.selectedRange())")
+            pruefe("18 \(was): Seitenansicht kennt den Cursor", Markierung.eins.cursor == String((neu as NSString).substring(to: tv.selectedRange().location)).utf8.count, "\(Markierung.eins.cursor)")
+            gleich("(18) \(was)")
+        }
+        let laenge = (tv.string as NSString).length
+        await aendere("Wort in der Mitte", cursor: laenge - 5, erwartet: { $0 + 7 }) { s in
+            let r = (s as NSString).range(of: "Text mit", options: [], range: NSRange(location: laenge / 2, length: laenge / 2)); return (s as NSString).replacingCharacters(in: r, with: "Text ist da mit") }
+        await aendere("Codeblock geht auf", cursor: 3, erwartet: { $0 }) { s in
+            let r = (s as NSString).range(of: "- eins"); return (s as NSString).replacingCharacters(in: r, with: "```\n- eins") }
+        await aendere("Tabelle weg", cursor: 3, erwartet: { $0 }) { s in s.replacingOccurrences(of: "| a | b |\n|---|---|\n| 1 | 2 |\n", with: "") }
+        await aendere("Kopf dazu", cursor: 3, erwartet: { $0 + 18 }) { s in "---\ntags: [x]\n---\n" + s }
+        await aendere("nichts mehr da", cursor: 3, erwartet: { _ in 0 }) { _ in "" }
+
+        // 19 Das Slash-Menü fehlt im Abbild des nachrückenden Textes, bleibt selbst aber sichtbar
+        let s19 = datei("s19/Menue.md", "oben\n\nMitte\n\n" + String(repeating: "unten\n\n", count: 8))
+        await oeffne(s19); tv.setSelectedRange(NSRange(location: 5, length: 0)); await t.warte(0.3)
+        tv.insertText("/", replacementRange: tv.selectedRange()); await t.warte(0.5)
+        tv.merkeLage(NSRange(location: 0, length: 0)); tv.textStorage?.replaceCharacters(in: NSRange(location: 0, length: 0), with: "neu\n"); tv.rueckeNach()
+        pruefe("19 Text rückt nach, Menü bleibt sichtbar", tv.leben.nachruecker != nil && Slash.menue?.layer?.isHidden == false)
+        Slash.schliesse(); await t.warte(0.6)
+
 
         print("FERTIG")
         exit(0)

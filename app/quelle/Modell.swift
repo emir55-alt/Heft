@@ -11,6 +11,9 @@ struct Vorschau {
     var fehler: String?
 }
 
+/// Ändert sich bei der ersten Taste nach jedem Sichern. Eigenes Objekt, damit dann nur der Punkt neu gebaut wird und nicht die ganze Oberfläche.
+final class Ungesichert: ObservableObject { @Published var ist = false }
+
 final class Heft: ObservableObject {
     @Published var baum: [Knoten] = []
     @Published var fachOffen: String?         // Fach der zweiten Ebene der Leiste ("" = ohne Fach), nil = Übersicht
@@ -21,7 +24,8 @@ final class Heft: ObservableObject {
     @Published var blattN = 0                 // zählt Ablehnungen: löst das Schütteln aus
     @Published var modus: Modus = .schreiben { didSet { if modus == .seiten { vorschauPlanen(sofort: true) }; if modus == .graph { sichern() } } }
     let graph = GraphModell()
-    @Published var ungesichert = false
+    let punkt = Ungesichert()
+    var ungesichert: Bool { get { punkt.ist } set { if punkt.ist != newValue { punkt.ist = newValue } } }
     @Published var verlauf = false            // Verlauf-Panel (⌘Y)
     let verlaufModell = VerlaufModell()
     let tresore = TresorModell()
@@ -44,10 +48,9 @@ final class Heft: ObservableObject {
     @Published var vorlageName = ""
     private(set) var verwaist = false         // Datei wurde von außen gelöscht oder umbenannt: nie neu anlegen
     var ladeBehalten = false                  // Editor lädt neu und hält Cursor und Scrollstand
-    var versatzAb = 0, versatz = 0            // Cursor ab dieser Stelle um `versatz` verschieben (Kopf wurde länger)
     private var stand: (datum: Date?, daten: Data)?
     private var konfliktZiel: URL?
-    private(set) var ladeId = 0
+    @Published private(set) var ladeId = 0
     private(set) var richtung = 1            // 1 = neue Seite steht in der Leiste unter der alten
     private(set) var text = ""
     private var nachziehen = false           // Textspeicher geändert, `textGeaendert` kam noch nicht: erst dann den ganzen Text vergleichen
@@ -194,7 +197,7 @@ final class Heft: ObservableObject {
             konfliktZiel = nil
         } else { meldung = nil }
         (text, crlf) = Sichern.lf(fremd); stand = (d, daten); ungesichert = false; sichernTimer?.invalidate()
-        ladeBehalten = true; versatzAb = 0; versatz = 0; ladeId += 1
+        ladeBehalten = true; ladeId += 1
         eigenschaftenLesen(); vorschauPlanen(sofort: true)
         return true
     }
@@ -217,18 +220,11 @@ final class Heft: ObservableObject {
     func kopfAendern(_ neu: String) {
         let alt = text, neu = Sichern.lf(neu).text
         guard neu != alt else { return }
-        let a = Array(alt.utf16), n = Array(neu.utf16)
-        var p = 0
-        while p < min(a.count, n.count), a[p] == n[p] { p += 1 }
-        if p > 0, UTF16.isLeadSurrogate(a[p - 1]) { p -= 1 }   // nie mitten in einem Emoji schneiden
-        var e = 0
-        while e < min(a.count, n.count) - p, a[a.count - 1 - e] == n[n.count - 1 - e] { e += 1 }
-        if e > 0, UTF16.isTrailSurrogate(a[a.count - e]) { e -= 1 }
-        let r = NSRange(location: p, length: a.count - p - e), ersatz = String(decoding: n[p..<(n.count - e)], as: UTF16.self)
+        let (r, ersatz) = Sichern.unterschied(alt, neu)
         guard let tv = NSApp.windows.lazy.compactMap({ self.textansicht($0.contentView) }).first, tv.string == alt, tv.shouldChangeText(in: r, replacementString: ersatz) else {
             // ohne Editor: Text setzen und Editor neu laden (ohne Undo)
             textGeaendert(neu)
-            ladeBehalten = true; versatzAb = p; versatz = n.count - a.count; ladeId += 1
+            ladeBehalten = true; ladeId += 1
             return
         }
         tv.textStorage?.replaceCharacters(in: r, with: ersatz)
@@ -496,7 +492,7 @@ final class Heft: ObservableObject {
         // @Published meldet auch gleiche Werte: ohne Vergleich baute jede Taste die ganze Oberfläche neu auf
         let a = Kopf.feld("abgabe", in: neu)
         if abgabe != a { abgabe = a }
-        if !ungesichert { ungesichert = true }
+        ungesichert = true
         sichernTimer?.invalidate()
         sichernTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.sichern() } }
         vorschauPlanen()
