@@ -147,9 +147,11 @@ extension Textansicht {
         let zu = leben.marke.isHidden; leben.marke.isHidden = true   // sonst steht die alte Marke als Geist im Abbild
         let mit = tabellenAnsichten.filter { $0.frame.minY + TabellenAnsicht.luft >= oben - 1 }
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        mit.forEach { $0.layer?.isHidden = true }
+        // Das Slash-Menü liegt über dem Abbild und gehört nicht hinein; sein Weichzeichner liefe hier auf der CPU (45 ms je Taste)
+        let ohne = mit + subviews.filter { $0 is NSGlassEffectView }
+        ohne.forEach { $0.layer?.isHidden = true }
         cacheDisplay(in: r, to: rep); leben.marke.isHidden = zu
-        mit.forEach { $0.layer?.isHidden = false }
+        ohne.forEach { $0.layer?.isHidden = false }
         CATransaction.commit()
         let n = Nachruecker(frame: NSRect(x: 0, y: r.minY, width: r.width, height: max(1, sicht.maxY - r.minY)))
         n.wantsLayer = true; n.layer?.backgroundColor = Farbe.cg(Farbe.grund)
