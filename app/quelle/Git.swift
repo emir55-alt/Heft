@@ -42,16 +42,22 @@ enum Git {
 
     /// Versionen der Datei, neueste zuerst; folgt Umbenennungen (pfad = Pfad in dieser Version, ab Repo-Wurzel).
     nonisolated static func versionen(_ datei: URL) -> [Version] {
-        let r = lauf(["log", "--follow", "-z", "--name-only", "--format=%x1e%H%x1f%ct%x1f%s", "--", datei.lastPathComponent], in: datei.deletingLastPathComponent())
+        let r = lauf(["log", "--follow", "-z", "--name-status", "--format=%x1e%H%x1f%ct%x1f%s", "--", datei.lastPathComponent], in: datei.deletingLastPathComponent())
         guard r.status == 0 else { return [] }
+        var kopie = false   // C = als Kopie einer anderen Seite entstanden: alles davor gehört der anderen
         return r.out.components(separatedBy: "\u{1e}").compactMap { blk in
+            if kopie { return nil }
             let z = blk.split(whereSeparator: { $0 == "\0" || $0 == "\n" }).map(String.init)   // -z: sonst schreibt git Namen mit " in Anführungszeichen und Oktalzahlen
             guard let k = z.first else { return nil }
             let f = k.components(separatedBy: "\u{1f}")
-            guard f.count == 3, let t = TimeInterval(f[1]), z.count > 1 else { return nil }
-            return Version(hash: f[0], pfad: z[1], datum: Date(timeIntervalSince1970: t), nachricht: f[2])
+            guard f.count == 3, let t = TimeInterval(f[1]), z.count > 2 else { return nil }
+            kopie = z[1].hasPrefix("C")
+            return Version(hash: f[0], pfad: z[z.count - 1], datum: Date(timeIntervalSince1970: t), nachricht: f[2])
         }
     }
+
+    /// Schließt eine .gitignore die Datei oder den Ordner aus? (check-ignore bricht mit GIT_LITERAL_PATHSPECS ab, nimmt Namen aber ohnehin wörtlich.)
+    nonisolated static func ignoriert(_ u: URL) -> Bool { lauf(["--no-literal-pathspecs", "check-ignore", "-q", "--", "./" + u.lastPathComponent], in: u.deletingLastPathComponent()).status == 0 }
 
     nonisolated static func inhalt(_ v: Version, bei datei: URL) -> String? {
         let r = lauf(["show", "\(v.hash):\(v.pfad)"], in: datei.deletingLastPathComponent())
@@ -107,6 +113,7 @@ enum Git {
     nonisolated static func sichere(_ wurzel: URL, offen: URL? = nil) -> (ok: Bool, text: String) {
         if let s = sperre(wurzel) { return (false, s) }
         let v = lauf(["add", "-A", "--", "."], in: wurzel)
+        if v.status != 0, ignoriert(wurzel) { return (false, T("Nicht gesichert: Eine .gitignore schließt diesen Tresor aus.", "Not saved: a .gitignore excludes this vault.")) }   // erst nach dem Fehler: mit eigenem Git darf der Tresor in einem ignorierten Ordner liegen
         guard v.status == 0 else { return (false, T("Nicht gesichert, Git konnte die Dateien nicht vormerken: ", "Not saved, Git could not stage the files: ") + (v.out.split(separator: "\n").first.map(String.init) ?? "")) }
         let r = commit(wurzel)
         func oben(_ d: URL) -> String { lauf(["rev-parse", "--show-toplevel"], in: d).out.trimmingCharacters(in: .newlines) }
@@ -115,6 +122,7 @@ enum Git {
             let n = URL(fileURLWithPath: innen).lastPathComponent
             return (false, T("Diese Seite ist nicht gesichert: „\(n)“ hat ein eigenes Git. Übriges: ", "This page is not saved: “\(n)” has its own Git. Everything else: ") + r.text)
         }
+        if r.ok, let offen, ignoriert(offen) { return (false, T("Diese Seite ist nicht gesichert: Eine .gitignore schließt sie aus. Übriges: ", "This page is not saved: a .gitignore excludes it. Everything else: ") + r.text) }
         let e = eigene(wurzel)
         guard r.ok, !e.isEmpty else { return r }
         let namen = e.prefix(3).joined(separator: ", ") + (e.count > 3 ? T(" und \(e.count - 3) weitere", " and \(e.count - 3) more") : "")

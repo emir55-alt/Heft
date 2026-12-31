@@ -14,7 +14,9 @@ final class VerlaufModell: ObservableObject {
         guard Git.verfuegbar else { hinweis = Git.fehlt; return }
         guard Git.istRepo(s.deletingLastPathComponent()) else { hinweis = T("Dieser Ordner ist kein Git-Repo. ⌘⇧S legt eines an und sichert die erste Version.", "This folder is not a Git repository. ⌘⇧S creates one and saves the first version."); return }
         versionen = Git.versionen(s)
-        if versionen.isEmpty { hinweis = T("Noch keine Version dieser Seite. ⌘⇧S sichert eine.", "No version of this page yet. ⌘⇧S saves one.") } else { waehle(0, m) }
+        if !versionen.isEmpty { waehle(0, m) }
+        else if Git.ignoriert(s) { hinweis = T("Keine Versionen: Eine .gitignore schließt diese Seite aus.", "No versions: a .gitignore excludes this page.") }
+        else { hinweis = T("Noch keine Version dieser Seite. ⌘⇧S sichert eine.", "No version of this page yet. ⌘⇧S saves one.") }
     }
 
     func waehle(_ i: Int, _ m: Heft) {
