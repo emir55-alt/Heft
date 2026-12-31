@@ -11,6 +11,7 @@ final class GraphModell: ObservableObject {
     private(set) var knoten: [Knoten] = []
     private(set) var kanten: [(Int, Int)] = []
     private(set) var gruppen: [[Int]] = []      // Seiten je Ordner ab dreien, für den Nebel
+    private(set) var mittelGrad = 0.0           // Verbindungen je Seite im Schnitt
     private(set) var nachGrad: [Int] = []       // meistverbundene zuerst: bekommen als Erste ihren Namen
     private var nachbarn: [[Int]] = []
     var zoom = 1.0, px = 0.0, py = 0.0          // Bildschirm = Mitte + (Welt * zoom) + (px, py)
@@ -130,6 +131,7 @@ final class GraphModell: ObservableObject {
             return (a, b)
         }
         gruppen = Dictionary(grouping: knoten.indices, by: { knoten[$0].ordner }).values.filter { $0.count >= 3 }
+        mittelGrad = Double(knoten.reduce(0) { $0 + $1.grad }) / Double(max(knoten.count, 1))
         nachGrad = knoten.indices.sorted { (knoten[$1].grad, $0) < (knoten[$0].grad, $1) }
         nachbarn = Array(repeating: [], count: knoten.count)
         for (a, b) in kanten { nachbarn[a].append(b); nachbarn[b].append(a) }
@@ -230,7 +232,11 @@ final class GraphModell: ObservableObject {
         return (x * cs + y * sn, -x * sn + y * cs)
     }
 
-    func radius(_ k: Knoten) -> Double { 3 + Double(k.grad).squareRoot() * 1.7 }
+    /// Wie wichtig eine Seite ist: Wurzel ihrer Verbindungen. Sind im Schnitt alle stark verbunden, zählt nur noch, was herausragt.
+    func gewicht(_ k: Knoten, ab: Double = 6) -> Double { (Double(k.grad) * Self.belichtung(mittelGrad, ab)).squareRoot() }
+    func radius(_ k: Knoten) -> Double { 3 + gewicht(k) * 1.7 }
+    /// Belichtung: Höfe und Fäden addieren sich, viele auf kleiner Fläche brennen zu Weiß aus. Bis zur Last eines üblichen Tresors 1.
+    static func belichtung(_ last: Double, _ ueblich: Double) -> Double { min(1, ueblich / max(last, 0.001)) }
 
     /// Scheinbare Größe 0...1 beim Auftauchen (Feder mit leichtem Überschwung).
     func erscheinen() -> Double { Bewegung.still ? 1 : min(Bewegung.wert(Bewegung.aufF, CACurrentMediaTime() - fallStart), 1.15) }
@@ -424,6 +430,16 @@ struct GraphAnsicht: View {
 
         // Nebel und Sternenstaub entlang der Arme: jeder Stern trägt eine Wolke und einen Schwarm winziger Sterne
         // Ab 400 Seiten überdecken sich die Wolken ohnehin: weniger, dafür dichtere. Sonst füllt die GPU dieselben Pixel tausendfach
+        let halbmesser = max(ausdehnung * zoom, 1)
+        func hofMass(_ k: GraphModell.Knoten) -> Double { 3.2 + g.gewicht(k) * 0.9 }
+        let haufen = g.gruppen.map { ids in
+            let gx = ids.reduce(0.0) { $0 + g.knoten[$1].x } / Double(ids.count), gy = ids.reduce(0.0) { $0 + g.knoten[$1].y } / Double(ids.count)
+            return (x: gx, y: gy, r: (ids.reduce(0.0) { $0 + hypot(g.knoten[$1].x - gx, g.knoten[$1].y - gy) } / Double(ids.count) * 1.6 + 40) * zoom)
+        }
+        // Alles Weiche zusammen (Höfe, Nebel je Seite und je Ordner): Fläche mal Deckkraft, gemessen an der Fläche der Galaxie
+        let weich = g.knoten.reduce(0) { $0 + pow(g.radius($1) * sz * hofMass($1), 2) * $1.grau * 0.55 + pow(53 * zoom, 2) * 0.05 } + haufen.reduce(0) { $0 + $1.r * $1.r * 0.08 }
+        let licht = GraphModell.belichtung(weich / (halbmesser * halbmesser), 5.5)
+        let fadenLicht = GraphModell.belichtung(Double(g.kanten.count) / halbmesser, 4)
         var staub = Path()
         let jede = (g.knoten.count + 399) / 400, koerner = min(6, max(1, 6000 / g.knoten.count))
         for i in g.knoten.indices {
@@ -431,7 +447,7 @@ struct GraphAnsicht: View {
             guard p.x > -200, p.y > -200, p.x < size.width + 200, p.y < size.height + 200 else { continue }
             let h = Galaxie.hash(i &* 7 &+ 3)
             let atem = 1 + 0.12 * sin(t * 0.35 + Double(i) * 0.7)
-            if i % jede == 0 { wolke(h < 0.5 ? blau : violett, p, (38 + 30 * h) * zoom * atem * sichtbar, 0.05 * Double(jede) * sichtbar) }
+            if i % jede == 0 { wolke(h < 0.5 ? blau : violett, p, (38 + 30 * h) * zoom * atem * sichtbar, 0.05 * Double(jede) * sichtbar * licht) }
             for s in 0..<koerner {
                 let a = Galaxie.hash(i &* 13 &+ s) * 6.283, d = (8 + 34 * Galaxie.hash(i &* 17 &+ s &+ 5)) * zoom * sichtbar
                 let q = CGPoint(x: p.x + cos(a + g.drehung) * d, y: p.y + sin(a + g.drehung) * d)
@@ -440,11 +456,9 @@ struct GraphAnsicht: View {
             }
         }
         c.fill(staub, with: .color(f(0.45 * sichtbar)))
-        for ids in g.gruppen {
-            let gx = ids.reduce(0.0) { $0 + g.knoten[$1].x } / Double(ids.count), gy = ids.reduce(0.0) { $0 + g.knoten[$1].y } / Double(ids.count)
-            let rr = ids.reduce(0.0) { $0 + hypot(g.knoten[$1].x - gx, g.knoten[$1].y - gy) } / Double(ids.count)
-            let atem = 1 + 0.06 * sin(t * 0.4 + gx * 0.01)
-            wolke(violett, g.bildschirm(gx, gy), (rr * 1.6 + 40) * zoom * atem * sichtbar, 0.08 * sichtbar)
+        for h in haufen {
+            let atem = 1 + 0.06 * sin(t * 0.4 + h.x * 0.01)
+            wolke(violett, g.bildschirm(h.x, h.y), h.r * atem * sichtbar, 0.08 * sichtbar * licht)
         }
 
         // Verbindungen als feine Lichtfäden; beim Hover wandern Lichtpulse zu den Nachbarn
@@ -454,7 +468,7 @@ struct GraphAnsicht: View {
             let heiss = g.hover == a || g.hover == b
             if heiss { hell.move(to: punkt(a)); hell.addLine(to: punkt(b)) } else { faeden.move(to: punkt(a)); faeden.addLine(to: punkt(b)) }
         }
-        c.stroke(faeden, with: .color(f((gedimmt ? 0.04 : 0.13) * sichtbar)), lineWidth: 0.8)
+        c.stroke(faeden, with: .color(f((gedimmt ? 0.04 : 0.13) * sichtbar * fadenLicht)), lineWidth: 0.8)
         if let h = g.hover {
             c.stroke(hell, with: .color(f(0.45)), lineWidth: 1.1)
             for (a, b) in g.kanten where a == h || b == h {
@@ -474,8 +488,8 @@ struct GraphAnsicht: View {
             let r = g.radius(k) * sz * sichtbar * (g.hover == i ? 1.35 : 1)
             let funkeln = 0.88 + 0.12 * sin(t * (1.3 + Double(i % 7) * 0.21) + Double(i))
             let a = k.grau * (0.15 + 0.85 * k.licht) * funkeln
-            let hof = r * (3.2 + Double(k.grad).squareRoot() * 0.9)
-            leuchte(p, hof, a * (dunkel ? 0.55 : 0.25))
+            let hof = r * hofMass(k)
+            leuchte(p, hof, a * (dunkel ? 0.55 : 0.25) * (g.hover == i ? 1 : licht))
             if g.hover == i { leuchte(p, hof * 2.2, 0.35) }
             let kern = r * 0.62
             scheibe(p, kern, min(a * 1.1, 1))
@@ -487,7 +501,7 @@ struct GraphAnsicht: View {
         var frei = 80   // Namen sind das Teuerste am Bild, und mehr liest ohnehin niemand
         for i in g.nachGrad {
             let k = g.knoten[i], nah = g.hover != nil && k.ziel == 1
-            let z = min(max((zoom / g.passZoom * (1 + Double(k.grad).squareRoot() * 0.25) - 1.6) / 0.6, 0), 1)
+            let z = min(max((zoom / g.passZoom * (1 + g.gewicht(k, ab: 3) * 0.25) - 1.6) / 0.6, 0), 1)
             let a = (nah ? 1 : (g.hover == nil ? z : 0)) * k.licht * sichtbar
             guard a > 0.02 else { continue }
             let p = punkt(i), r = g.radius(k) * sz

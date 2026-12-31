@@ -94,6 +94,10 @@ enum TestlaufVerweise {
             for _ in 0..<300 { g.schritt(); weit = max(weit, g.knoten.map { hypot($0.x, $0.y) }.max() ?? 0) }
             pruefe("\(name): Layout bleibt beisammen (\(Int(min(weit, 1e9))) von \(Int(g.armRadius * 4)))", weit < g.armRadius * 4)
         }
+        // Belichtung: üblicher Tresor unverändert, stark verbundener wird gedimmt und nur Herausragendes groß
+        func radien(_ grade: [Int]) -> [Double] { let g = GraphModell(); g.setze(["knoten": grade.enumerated().map { ["id": "\($0)", "grad": $1] as [String: Any] }]); return g.knoten.map(g.radius) }
+        pruefe("Belichtung: normal voll, Zehnfaches auf ein Zehntel", GraphModell.belichtung(3, 5.5) == 1 && GraphModell.belichtung(0, 5.5) == 1 && abs(GraphModell.belichtung(55, 5.5) - 0.1) < 1e-9)
+        pruefe("Sterngröße: Grad 4 im üblichen Tresor wie bisher, Grad 28 überall nicht größer als Grad 6", radien([4, 4])[0] == 3 + 2 * 1.7 && abs(radien([28, 28])[0] - radien([6, 6])[0]) < 1e-9)
         // Achterpakete gegen die einfache Rechnung, mit übereinanderliegenden Punkten (Abstand 0) und einer Zahl, die nicht aufgeht
         let px = (0..<53).map { Float($0 % 7 == 0 ? 10 : Galaxie.hash($0) * 400) }, py = (0..<53).map { Float($0 % 7 == 0 ? 10 : Galaxie.hash($0 + 99) * 400) }
         var sx = [Double](repeating: 0, count: 53), sy = sx
