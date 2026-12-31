@@ -42,10 +42,10 @@ enum Git {
 
     /// Versionen der Datei, neueste zuerst; folgt Umbenennungen (pfad = Pfad in dieser Version, ab Repo-Wurzel).
     nonisolated static func versionen(_ datei: URL) -> [Version] {
-        let r = lauf(["log", "--follow", "--name-only", "--format=%x1e%H%x1f%ct%x1f%s", "--", datei.lastPathComponent], in: datei.deletingLastPathComponent())
+        let r = lauf(["log", "--follow", "-z", "--name-only", "--format=%x1e%H%x1f%ct%x1f%s", "--", datei.lastPathComponent], in: datei.deletingLastPathComponent())
         guard r.status == 0 else { return [] }
         return r.out.components(separatedBy: "\u{1e}").compactMap { blk in
-            let z = blk.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+            let z = blk.split(whereSeparator: { $0 == "\0" || $0 == "\n" }).map(String.init)   // -z: sonst schreibt git Namen mit " in Anführungszeichen und Oktalzahlen
             guard let k = z.first else { return nil }
             let f = k.components(separatedBy: "\u{1f}")
             guard f.count == 3, let t = TimeInterval(f[1]), z.count > 1 else { return nil }
