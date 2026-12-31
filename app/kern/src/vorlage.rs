@@ -57,11 +57,19 @@ fn lies(t: &str) -> Result<Vorlage, toml::de::Error> {
     Ok(v)
 }
 
+/// TOML meldet mehrzeilig mit Quelltext und Pfeil; in Hefts einer Zeile zählen Ordner, Zeile und Grund.
+fn kurz(f: &Path, fehler: &str) -> String {
+    let ordner = f.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy();
+    let zeile = fehler.lines().next().and_then(|z| z.split_once("at line ")).and_then(|(_, r)| r.split(',').next()).map(|n| format!(", Zeile {n}")).unwrap_or_default();
+    let grund = fehler.lines().rev().find(|z| !z.trim().is_empty()).unwrap_or_default();
+    format!("Formatvorlage in „{ordner}“{zeile}: {grund}")
+}
+
 pub fn lade(md_ordner: &Path) -> Result<Vorlage, String> {
     match finde(md_ordner, &wurzel()) {
         Some(f) => {
             let t = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
-            lies(&t).map_err(|e| format!("Formatvorlage {} ist fehlerhaft: {e}", f.display()))
+            lies(&t).map_err(|e| kurz(&f, &e.to_string()))
         }
         None => Ok(standard()),
     }
@@ -168,6 +176,14 @@ mod tests {
     fn fehlende_schrift_hat_ersatz() {
         // Ohne Word fehlt Calibri; ohne Ersatzliste setzt Typst den Text in Apple Symbols.
         assert!(regeln(&standard()).contains(r#"font: ("Calibri", "Carlito", "Helvetica Neue", "Arial")"#));
+    }
+
+    #[test]
+    fn fehlerhafte_vorlage_meldet_ordner_und_zeile_in_einer_zeile() {
+        let f = Path::new("/a/POS/vorlage.toml");
+        let e = lies("[text]\ngroesse = = 3\n").err().map(|e| kurz(f, &e.to_string())).unwrap_or_default();
+        assert!(e.starts_with("Formatvorlage in „POS“, Zeile 2: ") && !e.contains('\n') && e.len() > 40, "{e}");
+        assert_eq!(kurz(f, "kaputt"), "Formatvorlage in „POS“: kaputt");
     }
 
     #[test]
