@@ -202,7 +202,7 @@ extension Textansicht {
 
     func zeichnePlatzhalter() {
         let s = string as NSString, a = selectedRange()
-        guard a.length == 0, window?.firstResponder === self, a.location >= gestaltung.kopfEnde, !Slash.offen else { return }
+        guard a.length == 0, window?.firstResponder === self, a.location >= gestaltung.kopfEnde, !Slash.offen, !seiteFehlt() else { return }   // ohne Seite steht dort schon OhneSeite
         let p = s.paragraphRange(for: a)
         guard s.substring(with: p).trimmingCharacters(in: .newlines).isEmpty, !gestaltung.codebloecke.contains(where: { NSLocationInRange(a.location, $0) }), let w = window else { return }
         let r = convert(w.convertFromScreen(firstRect(forCharacterRange: a, actualRange: nil)), from: nil)
