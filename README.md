@@ -27,13 +27,13 @@ The page on the right is typeset by [Typst](https://typst.app) every time you pa
 
 ## Install
 
-1. Download `Heft-0.3.zip` from the [latest release](https://github.com/emir55-alt/Heft/releases/latest), unzip it and move **Heft** to Applications.
+1. Download `Heft-0.3.1.zip` from the [latest release](https://github.com/emir55-alt/Heft/releases/latest), unzip it and move **Heft** to Applications.
 2. Open it once. macOS will refuse, because the app is not notarized by Apple.
 3. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
 
 Needs macOS 26 on Apple Silicon. If you'd rather not trust a stranger's zip, [build it yourself](#build-it-yourself). The raven respects that.
 
-Your notes live in `~/Heft`. Pick another folder with ⌘⇧O, an existing Obsidian vault included: it's just Markdown.
+Your notes live in `~/Heft`. Click the vault name at the top left to switch, create a new vault or open a folder you already have, an Obsidian vault included: it's just Markdown. A single `.md` file from anywhere else opens too and is saved where it is.
 
 ### Is it for you?
 
@@ -118,6 +118,7 @@ Measured on an M5 MacBook on battery. The table compares both versions side by s
 | ⌘N | New page |
 | ⌘E | Save the PDF |
 | ⌘K | Search |
+| ⌘[ ⌘] | Back and forward, or swipe with two fingers |
 | ⌘⇧P | Command palette |
 | ⌘1 ⌘2 ⌘3 | Write, Pages, Graph |
 | ⌘D | Today's daily note |
@@ -145,10 +146,10 @@ Measured on an M5 MacBook on battery. The table compares both versions side by s
 
 ## Good to know
 
-- **It's version 0.3.** Keep your notes in Git or a backup, as you would with any young editor.
+- **It's version 0.3.1.** Keep your notes in Git or a backup, as you would with any young editor.
 - **Hyphenation is German by default.** For English pages, click **Default** under the page title and change any setting. That puts a `formatvorlage.toml` in the folder. Set `sprache = "en"` and `region = "US"` in it.
 - **The default font is Calibri**, which comes with Microsoft Word. Without it, Heft uses Helvetica Neue. The raven calls this an upgrade.
-- **Heft brings a German example folder** called `Deutsch`. Version 0.3 also puts it into a folder that already has notes. The next version only does that when the folder is empty.
+- **Heft brings a German example folder** called `Deutsch`, but only when `~/Heft` is empty.
 - **Some corners are still German only:** the terminal commands and their messages, errors from the core, the keys in `formatvorlage.toml`, and the code comments.
 
 Found a bug? [Open an issue](https://github.com/emir55-alt/Heft/issues/new/choose). A short Markdown sample that breaks it helps the most. Want to fix it yourself? [CONTRIBUTING.md](CONTRIBUTING.md) is one page long.
