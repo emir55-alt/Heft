@@ -44,23 +44,21 @@ final class GraphModell: ObservableObject {
         namen[s] = b; namenMass[s] = m
         return (b, m)
     }
-    struct ArmSchluessel: Equatable { let R, sichtbar: Double, dunkel: Bool, zahl, teile: Int }
-    private var arm: (s: ArmSchluessel, bild: Image?, halb: Double)?
-    /// Ungedreht gemalt, ein Pixel je zwei Punkte (die Wolken sind weich). Erst wenn sich zwei Bilder lang nichts ändert,
-    /// sonst würde beim Zoomen jedes Mal neu gemalt; nil = einzeln zeichnen (auch wenn es zu groß würde).
-    func armBild(_ s: ArmSchluessel, _ male: (CGContext, Double) -> Void) -> (bild: Image, halb: Double)? {
-        let halb = 1.4 * s.R
-        if let a = arm, a.s == s {
-            if let b = a.bild { return (b, halb) }
-            let n = Int(halb.rounded(.up))
-            guard n > 0, n <= 1536, let k = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-            k.translateBy(x: 0, y: Double(n)); k.scaleBy(x: Double(n) / (2 * halb), y: -Double(n) / (2 * halb))
-            if s.dunkel { k.setBlendMode(.plusLighter) }
-            male(k, halb)
-            guard let cg = k.makeImage() else { return nil }
-            let b = Image(decorative: cg, scale: 1); arm = (s, b, halb); return (b, halb)
-        }
-        arm = (s, nil, halb); return nil
+    struct ArmSchluessel: Equatable { let dunkel: Bool, zahl, teile: Int }
+    private var arm: (s: ArmSchluessel, bild: Image)?
+    /// Halbe Kantenlänge des Armbilds in Armradien
+    static let armHalb = 1.4
+    /// Die Armwolken ungedreht in Einheiten des Armradius, einmal gemalt: Lage und Größe wachsen beide mit dem Zoom,
+    /// und weich sind sie ohnehin, also genügt ein Bild für jeden Maßstab.
+    func armBild(_ s: ArmSchluessel, _ male: (CGContext) -> Void) -> Image? {
+        if let a = arm, a.s == s { return a.bild }
+        let n = 512, mass = Double(n) / (2 * Self.armHalb)
+        guard let k = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        k.translateBy(x: Double(n) / 2, y: Double(n) / 2); k.scaleBy(x: mass, y: -mass)
+        if s.dunkel { k.setBlendMode(.plusLighter) }
+        male(k)
+        guard let cg = k.makeImage() else { return nil }
+        let b = Image(decorative: cg, scale: 1); arm = (s, b); return b
     }
     static let fallDauer = 0.6
 
@@ -396,32 +394,28 @@ struct GraphAnsicht: View {
             let teile = max(260, 1800 / g.armZahl)
             let arme = Galaxie.arme(g.armZahl, teile), (cs, sn) = (cos(g.drehung), sin(g.drehung))
             let R = max(g.armRadius, ausdehnung * 1.75)   // Abstoßung schiebt Seiten über den Zielradius hinaus
-            // Die 400 Armwolken drehen sich nur starr mit: in Ruhe als ein Bild gemalt statt einzeln
-            func armRadiusWolke(_ k: Galaxie.Korn) -> Double { R * (0.10 + 0.12 * k.sw) * zoom * sichtbar }
-            let lage = g.armBild(GraphModell.ArmSchluessel(R: R * zoom, sichtbar: sichtbar, dunkel: dunkel, zahl: g.armZahl, teile: teile)) { k, halb in
+            // Die 200 Armwolken je Bild einzeln zu malen kostete beim Auffächern und Zoomen jedes zweite Bild
+            let wolken = g.armBild(GraphModell.ArmSchluessel(dunkel: dunkel, zahl: g.armZahl, teile: teile)) { k in
                 for a in 0..<g.armZahl {
                     for j in stride(from: 0, to: teile, by: 9) {
-                        let w = arme[a * teile + j], r = armRadiusWolke(w)
-                        let b = (w.sw < 0.55 ? blau : violett).bild(r).cg
-                        k.setAlpha((0.11 - 0.06 * w.tt) * sichtbar)
-                        k.draw(b, in: CGRect(x: halb + w.x * R * zoom - r, y: halb + w.y * R * zoom - r, width: 2 * r, height: 2 * r))
+                        let w = arme[a * teile + j], r = 0.10 + 0.12 * w.sw
+                        k.setAlpha(0.11 - 0.06 * w.tt)
+                        k.draw((w.sw < 0.55 ? blau : violett).bild(64).cg, in: CGRect(x: w.x - r, y: w.y - r, width: 2 * r, height: 2 * r))
                     }
                 }
             }
-            if let lage {
-                var d = c; d.translateBy(x: z0.x, y: z0.y); d.rotate(by: .radians(g.drehung))
-                d.draw(lage.bild, in: CGRect(x: -lage.halb, y: -lage.halb, width: 2 * lage.halb, height: 2 * lage.halb))
+            if let wolken {
+                var d = c; d.translateBy(x: z0.x, y: z0.y); d.rotate(by: .radians(g.drehung)); d.opacity = sichtbar
+                let halb = GraphModell.armHalb * R * zoom
+                d.draw(wolken, in: CGRect(x: -halb, y: -halb, width: 2 * halb, height: 2 * halb))
             }
             for a in 0..<g.armZahl {
                 for j in 0..<teile {
-                    let k = arme[a * teile + j], tt = k.tt, sw = k.sw
+                    let k = arme[a * teile + j]
                     let q = CGPoint(x: z0.x + (k.x * cs - k.y * sn) * R * zoom, y: z0.y + (k.x * sn + k.y * cs) * R * zoom)
-                    if j % 9 == 0, lage == nil {
-                        wolke(sw < 0.55 ? blau : violett, q, armRadiusWolke(k), (0.11 - 0.06 * tt) * sichtbar)
-                    }
                     let rr = k.rr * sichtbar
                     let el = CGRect(x: q.x - rr, y: q.y - rr, width: 2 * rr, height: 2 * rr)
-                    if sw > 0.93 { hell.addEllipse(in: el.insetBy(dx: -0.3, dy: -0.3)) } else { band.addEllipse(in: el) }
+                    if k.sw > 0.93 { hell.addEllipse(in: el.insetBy(dx: -0.3, dy: -0.3)) } else { band.addEllipse(in: el) }
                 }
             }
             c.fill(band, with: .color(f(0.38 * sichtbar)))
